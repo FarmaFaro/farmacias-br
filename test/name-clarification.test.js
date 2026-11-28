@@ -88,7 +88,35 @@ test('an explicit choice resumes its originating tool and preserves other factua
     assert.equal(reply.nextTool,tool);
     assert.deepEqual(reply.nameChoice.options[0].onSelect, info ? {...args,queries:['Rivotril','prednisona']} : {...args,query:'prednisona'});
     const one = await clarifyLookup(tool, args, {retailer:'drogasil'}, async term => term==='predniso' ? ['prednisona'] : []);
-    assert.deepEqual(one.confirmation.onNo,{query:'predniso',retailer:'drogasil',declinedTerm:'prednisona'});
+    const {resumeInfo, ...decline} = one.confirmation.onNo;
+    assert.deepEqual(decline,{query:'predniso',retailer:'drogasil',declinedTerm:'prednisona'});
+    assert.equal(resumeInfo?.tool,info ? tool : undefined);
     assert.equal(one.confirmation.onYesTool,tool);
+  }
+});
+
+
+test('when a fact lookup is declined, choosing another name resumes only that factual query', async () => {
+  const {clarifyLookup} = await import('../src/name-choices.js');
+  for (const tool of ['pharmacy_info','get_medication_info']) {
+    const partner = tool === 'pharmacy_info';
+    const retailers = ['paguemenos','drogariasaopaulo'];
+    const lookupScope = partner ? {retailers} : {retailer:'drogasil'};
+    const args = {queries:['Produto confirmado','Trecho incerto'], scope:'brazil',
+      ...(partner && {retailers, page:2, limit:10})};
+    const ask = await clarifyLookup(tool, args, lookupScope, async term =>
+      term === 'Trecho incerto' ? ['Nome provável'] : []);
+    const no = schemas.suggest.parse(JSON.parse(JSON.stringify(ask.confirmation.onNo)));
+    const next = toolReply('suggest', no, {status:'suggestions', suggestions:['Outra marca','Outro nome']});
+    assert.equal(next.structuredContent.interaction,'awaiting_alternative_name');
+    assert.deepEqual(next.structuredContent.alternatives.map(({term,tool:action,onSelect}) => ({
+      term, action, args:onSelect,
+    })), ['Outra marca','Outro nome'].map(term => ({term, action:tool, args:{...args,
+      queries:['Produto confirmado',term]}})));
+    if (partner) assert.ok(schemas.info.safeParse(next.structuredContent.alternatives[1].onSelect).success);
+    assert.equal(toolReply('suggest',no,{status:'no_suggestions',suggestions:[]}).structuredContent.alternatives,undefined);
+    assert.equal(schemas.suggest.safeParse({...no,query:'Outro trecho'}).success,false);
+    assert.equal(schemas.suggest.safeParse({...no,declinedTerm:undefined}).success,false);
+    assert.equal(schemas.suggest.safeParse({...no,resumeInfo:{...no.resumeInfo,index:20}}).success,false);
   }
 });

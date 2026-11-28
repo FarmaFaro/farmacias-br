@@ -53,7 +53,7 @@ test('only jointly quoted items and identical pickup IDs yield a complete basket
   const args={retailer:'paguemenos',zipcode:'01001000',items:[{sku:'1',quantity:2},{sku:'2',quantity:1}]};
   const product=async sku=>[{sku,sellerId:'A',name:'Product'}];
   const method=id=>({channel:'pickup-in-point',pickupPointId:id,branch:'branch '+id});
-  const lines=ids=>ids.map((id,i)=>({sku:String(i+1),name:'Product',localStatus:'available',currentPrice:1.25,
+  const lines=ids=>ids.map((id,i)=>({sku:String(i+1),sellerId:'A',name:'Product',localStatus:'available',currentPrice:1.25,
     requestedQuantity:i===0?2:1,methods:[method(id),method('shared')]}));
   const complete=await retailerBasket(args,{product,basket:async selected=>{assert.equal(selected.length,2);return lines(['1','2']);}});
   assert.equal(complete.status,'fulfillable'); assert.deepEqual(complete.commonPickupPoints.map(p=>p.id),['shared']);

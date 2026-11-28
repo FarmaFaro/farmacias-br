@@ -24,6 +24,15 @@ const withLocation = shape => z.strictObject({ ...shape, ...location })
   .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas')
   .refine(value => !(value.zipcode && value.coordinates), 'Informe apenas uma origem');
 const query = z.string().trim().min(1).max(150);
+const infoScope = z.enum(['catalog','brazil']);
+const infoQueries = z.array(query).min(1).max(10);
+const infoPage = z.number().int().min(1).max(100);
+const infoLimit = z.number().int().min(1).max(50);
+const resumeInfo = z.strictObject({
+  tool:z.enum(['pharmacy_info','get_medication_info']), queries:infoQueries,
+  index:z.number().int().nonnegative(), scope:infoScope.optional(),
+  page:infoPage.optional(), limit:infoLimit.optional(),
+}).refine(value => value.index < value.queries.length, 'Medicamento fora da lista');
 export const schemas = {
   plan: purchaseSchema,
   retailers: z.strictObject({}),
@@ -31,8 +40,13 @@ export const schemas = {
     limit: z.number().int().min(1).max(100).default(10) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers'),
   suggest: z.strictObject({ query, retailer: retailer.optional(), retailers: selection.optional(),
     declinedTerm: query.optional().describe('Previously proposed term the user declined. Return remaining suggestions.'),
+    resumeInfo:resumeInfo.optional().describe('Original factual request carried by confirmation.onNo. Pass it through when the proposed name was declined.'),
     listAll: z.boolean().optional().describe('Use only when the user explicitly requests a list of terms.'),
-    limit: z.number().int().min(1).max(50).default(7) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers'),
+    limit: z.number().int().min(1).max(50).default(7) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers')
+    .refine(({resumeInfo:r, declinedTerm, listAll, query, retailer, retailers}) =>
+      !r || (declinedTerm && !listAll && r.queries[r.index] === query && (retailer || retailers) &&
+        (r.tool === 'pharmacy_info' || (retailer === 'drogasil' && r.page == null && r.limit == null))),
+    'Use a continuação da pergunta original sobre medicamentos'),
   product: z.strictObject({ retailer, sku:sku.optional(), skus:z.array(sku).min(1).max(100).optional(),
     gtin:z.string().refine(validGtin, 'GTIN inválido').optional() }).refine(
     args => [args.sku,args.skus,args.gtin].filter(Boolean).length === 1, 'Informe SKU, SKUs ou GTIN'),
@@ -49,8 +63,8 @@ export const schemas = {
   basket: withLocation({retailer:partner, items:z.array(z.strictObject({sku,
     sellerId:z.string().trim().min(1).max(100).optional(), quantity:z.number().int().min(1).max(1000).default(1)})).min(1).max(20)}),
   baskets: withLocation({retailers:selection,items:z.array(z.strictObject({gtin:z.string().refine(validGtin),quantity:z.number().int().min(1).max(1000).default(1),sellers:z.partialRecord(retailer,z.string()).optional()})).min(1).max(20)}),
-  info: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), scope:z.enum(['catalog','brazil']).default('catalog'), queries:z.array(query).min(1).max(10),
-    page:z.number().int().min(1).max(100).default(1), limit:z.number().int().min(1).max(50).default(20)})
+  info: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), scope:infoScope.default('catalog'), queries:infoQueries,
+    page:infoPage.default(1), limit:infoLimit.default(20)})
     .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione a rede ou as redes para a consulta'),
   snapshot: z.strictObject({retailer:retailer.optional(), retailers:z.array(retailer).min(1).max(3)
     .refine(ids => new Set(ids).size === ids.length, 'Rede repetida').optional(),

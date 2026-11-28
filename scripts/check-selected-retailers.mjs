@@ -55,6 +55,19 @@ try {
         await call('search',{retailers,query:'paracetamol',limit:1});
       assert.deepEqual(search.results.map(x=>x.retailerId),retailers);
       assert.ok(search.results.every(x=>x.status==='matches' && x.products.length));
+      const name = 'Tylenol 750 mg 20 comprimidos';
+      const storefront = surface === 'cli' ? await cli(['prices',name,...scope]) :
+        await call('prices',{retailers,query:name});
+      assert.deepEqual(storefront.checkedRetailers.map(chain => chain.retailer).sort(), selected.map(chain => chain.retailer).sort());
+      assert.deepEqual(storefront.verifiedOffers,[]);
+      assert.ok(storefront.onlineOffers.length);
+      const advertised = storefront.onlineOffers.map(offer => {
+        assert.equal(offer.gtin,storefront.reference.gtin);
+        assert.equal(offer.priceScope,'anonymous_online');
+        assert.ok(!offer.fulfillment?.length && !offer.reportedBranches?.length);
+        return offer.currentPrice ?? Infinity;
+      });
+      assert.deepEqual(advertised,[...advertised].sort((a,b) => a-b));
       const prices = surface==='cli' ? await cli(['prices',codes[0],...scope,...location.flags]) :
         await call('prices',{retailers,query:codes[0],...location.input});
       assert.deepEqual(prices.checkedRetailers.map(x=>x.retailer).sort(),selected.map(x=>x.retailer).sort());

@@ -122,7 +122,7 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
   async function post(path, data, headers={}) {
     return fetch(url+path,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(data)});
   }
-  assert.equal((await post('/api/v1/prices', {query:'x'})).status,400);
+  assert.equal((await post('/api/v1/prices', {query:'x', coordinates:{latitude:0}})).status,400);
   assert.equal((await post('/api/v1/constructor', {})).status,404);
   assert.equal((await post('/api/v1/retailers', {},{origin:'https://foreign.example'})).status,403);
   const readers = await Promise.all(Array.from({length:24},()=>fetch(url+'/api/v1/retailers').then(r=>r.json())));
@@ -149,6 +149,11 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
         assert.ok(!inputSchema.required?.includes('zipcode'), name);
       }
       assert.equal(tools.find(t=>t.name==='pharmacy_snapshot').annotations.readOnlyHint,false);
+      for (const name of ['read_catalog_snapshot', 'pharmacy_read_snapshot']) {
+        const {properties} = tools.find(t => t.name === name).inputSchema;
+        assert.ok(properties.fields.items.enum.includes('name'));
+        assert.ok(properties.fields.items.enum.includes('currentPrice'));
+      }
       for (const name of ['pharmacy_snapshot','collect_catalog_snapshot']) {
         const {inputSchema} = tools.find(tool => tool.name === name);
         assert.deepEqual(inputSchema.properties.queries.default, ['paracetamol']);

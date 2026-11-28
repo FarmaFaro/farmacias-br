@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {searchCatalog, schemas, suggestTerms} from '../src/index.js';
 import {planSelectedBaskets, purchaseSchema} from '../src/named-baskets.js';
+import {medicationIntent} from 'drogasil-cli/medication-catalog';
 import {nameChoices} from '../src/name-choices.js';
 import {toolReply} from '../src/server.js';
 
@@ -16,6 +17,22 @@ test('two distinct ingredient names remain valid choices when the live name inde
   }
   const common = await nameChoices('gel', {intentFor:async () => ({name:'gel',suffix:'',suggestions:['gelmax']})});
   assert.deepEqual(common, []);
+});
+
+test('international ingredient identity works offline before any of the three retailers are queried', async () => {
+  const offline = async () => { throw Error('catalog unavailable'); };
+  const clarify = query => nameChoices(query, {intentFor:term=>medicationIntent(term, offline)});
+  const sources = Object.fromEntries(ids.map(id => [id, {search:assert.fail}]));
+  for (const [query, expected] of [
+    ['acetaminophen 750 mg','paracetamol 750 mg'],
+    ['warfarin sodium 5 mg','varfarina sodica 5 mg'],
+    ['dimenhydrinate','dimenidrinato'],
+  ]) {
+    const result = await searchCatalog({query, retailers:ids, limit:5}, sources, clarify);
+    assert.deepEqual(result.confirmation.onYes, {query:expected, retailers:ids, limit:5});
+    assert.ok(result.results.every(r => r.status === 'needs_name_confirmation' && !r.products.length));
+    assert.equal(result.confirmation.onNo.declinedTerm, expected);
+  }
 });
 
 for (let mask = 1; mask < 8; mask++) {

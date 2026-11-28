@@ -1,3 +1,4 @@
+import {describePickupEstimate} from 'paguemenos-cli/fulfillment-timing';
 import {describeUnfilled, describePickupStop, describePlanDifference} from 'paguemenos-cli/pickup-plans';
 import {publishedAddress} from './stock-coverage.js';
 import {clarifyLookup} from './name-choices.js';
@@ -13,6 +14,7 @@ import {purchaseDescription, purchaseSchema} from './named-baskets.js';
 import { providers, retailPartners } from './providers.js';
 import { operations, request, schemas } from './index.js';
 
+const shoppingLocation = 'Use only the location the shopper supplied for this conversation, explicitly shared through the client, or specifically designated as a standing shopping location. A CEP seen in a previous chat, test or example gives no permission to mention or send it. When local availability needs an origin, ask once for a CEP or coordinates. A newly supplied location takes precedence.';
 const productNames = 'Accept a supplied SKU silently. Never ask for, mention, or display a SKU, its value, or a barcode in any user-facing reply, including errors and follow-ups. Identify products by name and presentation. Use the name and presentation for follow-up choices.';
 
 const pickupGuidance = 'Quando a pessoa perguntar se pode ir buscar, diga o que aquela loja informou. A consulta mostra opções de retirada ou unidades na filial. Uma reserva depende de confirmação expressa da loja. Para um pedido online, oriente a aguardar o aviso de que está pronto antes de sair. Se houver um prazo estimado, apresente-o como estimativa. Horário de funcionamento, telefonema e envio de um pedido por si sós não garantem que a caixa esteja separada.';
@@ -46,10 +48,10 @@ const descriptions = {
   stores: 'Look up branches, addresses, published opening hours and phone numbers for the selected retailer or retailers in one call. Page each directory independently. For a national directory, omit location. At Pague Menos, cite observedAt and describe the branches found in the published survey. Its coverage.complete is unknown. For stores near someone, use their shared origin for a live lookup. With a CEP, Drogasil returns branches in the postal neighborhood or city. Its distance order requires coordinates. Use displayName or storeName and the address to identify a branch. Use published schedules for the requested day and distinguish holiday opening from known hours. Only a shopping lookup can confirm availability.',
   info: 'Answer questions like “quais apresentações você encontra?”, “tem em gotas?” when asking about forms, strengths, pack sizes or prescriptions. Start here with the name as typed, including misspellings. This factual lookup needs no CEP. Send all requested names and retailers together. Pass retailer for one catalog or retailers for an ordered selection. Present findings and missing or failed lookups by retailer. For a retailer-specific identifier select its owning catalog. Group the requested facts by form. Pair each strength with the exact form that documents it and preserve liquid units. Report only what the returned page establishes. Quote prices or stock only if the person asks for them. Cite presentationSource for a corroborated liquid denominator. Say via não confirmada when route evidence conflicts. Answer the facts requested. When asked about prescriptions, read required, retained and form separately. Cite prescriptionEvidence or the pack and prescription.stripeRule for a published stripe. A stripe alone does not establish retention. If unconfirmedProducts contains manufacturerClaims, identify the conflicting sources and the unconfirmed manufacturer. Answer independently verified facts for that pack. A national-source outage still permits reporting verified local facts. Exact controlled forms require prescription.form and its official prescription.rule link. Missing labels are unconfirmed. Pages refer to catalog search.',
   snapshot: 'Save catalog observations for the requested pharmacies. Supply retailer for one run, or retailers for separate runs in selection order. maxItems applies per pharmacy. Read each run with pharmacy_read_snapshot. Catalog availability describes online offers.',
-  read_snapshot: 'Read a page of an existing catalog snapshot. Check state and nextOffset before claiming the run is complete.',
+  read_snapshot: 'Read a page of a saved catalog snapshot. When the user asks for particular details, select the corresponding fields, for example name and currentPrice. Check state and nextOffset before claiming the run is complete.',
   product: 'Read catalog facts and online prices for one SKU, an ordered batch of SKUs, or one exact barcode. Always supply the owning retailer. Do not infer a prescription rule from a missing fact.',
   stock: 'Check one retailer and SKU at the supplied location. All three accept CEP or coordinates. Drogasil reports branch stock. At partner chains, offers describe checkout. When branchInventory supplies a dated count, report its branch and observation time. Missing or stale stock is unknown. Use includeAll for observed zeros and expandSearch only after consent.',
-  prices: 'Compare the same product across Brazilian pharmacies using the shared CEP or coordinates. Use retailers for the target chains and retailer for the owner of a numeric SKU. Supply a name, GTIN or SKU. This call identifies every checked chain and returns its status. Rank locally verified prices separately from online-only offers. For choose_reference, let the user identify the pack, then send its retailer and SKU. Ask about generic consent for brand shopping.',
+  prices: 'Compare advertised prices for the same pack across pharmacies. For online prices, use the medication name and omit location. Rank onlineOffers by selling price. Say these prices were observed online without a selected location. A saved CEP can change the displayed offer. For conflicting_bottle_volume, report the volumes in the product title and quantity field and leave that listing out of the ranking. List price is the comparison price from the same seller. Use the published discount percentage when supplied. For local quotes, reuse the shared CEP or coordinates and rank verifiedOffers separately. Use retailers for the target chains and retailer for the owner of a supplied numeric SKU. For choose_reference, ask which pack the shopper wants. Ask about generic consent for brand shopping.',
 };
 
 function confirmFirst(group, original) {
@@ -169,7 +171,9 @@ function itineraryText(result) {
         const price = Number.isFinite(pick.unitPriceBRL) ? currency.format(pick.unitPriceBRL) : 'preço a confirmar';
         const evidence = pick.evidence === 'quoted_pickup' ? 'retirada oferecida para a quantidade pedida' :
           pick.reportedStock + ' em estoque na filial, preço de referência';
-        text.push('   ' + pick.packs + ' × ' + pick.name + ' · ' + price + ' · ' + evidence + '.');
+        const estimate = pick.evidence === 'quoted_pickup' && describePickupEstimate(pick);
+        text.push('   ' + pick.packs + ' × ' + pick.name + ' · ' + price + ' · ' + evidence +
+          (estimate ? ' · previsão de retirada: '+estimate : '') + '.');
       }
     }
     for (const line of p.unfilled ?? []) text.push('Pendente: '+describeUnfilled(line));
@@ -195,8 +199,10 @@ function singlePickupReply(result) {
   const quantity = product.requestedQuantity === 1 ? 'uma caixa' : product.requestedQuantity+' caixas';
   const price = Number.isFinite(product.currentPrice) ? ', a '+currency.format(product.currentPrice)+' por caixa' : '';
   const km = point.distanceKm.toLocaleString('pt-BR',{maximumFractionDigits:2});
+  const estimate = describePickupEstimate(point);
   return 'Segundo o site, dá para retirar '+quantity+' de '+label+price+', na '+address+
-    ' ('+km+' km em linha reta), a filial mais próxima entre as que ofereceram retirada.';
+    ' ('+km+' km em linha reta), a filial mais próxima entre as que ofereceram retirada.' +
+    (estimate ? ' Previsão de retirada: '+estimate+'.' : '');
 }
 
 export function shoppingReply(response) {
@@ -280,11 +286,13 @@ export function shoppingReply(response) {
 
 export function createServer(monitor = null) {
   const server = new McpServer({ name: 'farmacias-br', version }, {
-    instructions: purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
+    instructions: shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
   });
   const registry = {
     registerTool(name, options, handler) {
-      const description = options.description + ' ' + productNames;
+      const fields = options.inputSchema?.shape ?? options.inputSchema ?? {};
+      const usesLocation = 'origin' in fields || 'zipcode' in fields || 'coordinates' in fields;
+      const description = [options.description, productNames, ...(usesLocation ? [shoppingLocation] : [])].join(' ');
       const run = monitor ? (args, extra) =>
         monitor.run(name, args, () => handler(args, extra), extra?._meta?.[releaseCheckMarker] === true) : handler;
       return server.registerTool(name, {...options, description}, run);

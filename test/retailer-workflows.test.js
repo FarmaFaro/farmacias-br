@@ -86,6 +86,12 @@ test('a partner snapshot saves all sellers per SKU, deduplicates overlapping que
   assert.equal(d.state,'failed');assert.equal(d.count,1);
   assert.equal(d.records[0].searchQuery,'first');
   assert.deepEqual(d.records[0].offers.map(o=>o.seller),['seller1','seller2']);
+  const {execFileSync} = await import('node:child_process');
+  const {fileURLToPath} = await import('node:url');
+  const cli = fileURLToPath(new URL('../bin/farmacias.js', import.meta.url));
+  const selected = JSON.parse(execFileSync(process.execPath,
+    [cli, 'read_snapshot', d.runId, '--fields', 'name, currentPrice']));
+  assert.deepEqual(selected, {...d, records:[{name:'Example', currentPrice:null}]});
 });
 
 test('snapshot starts only the selected chains and keeps successful run identifiers after a partial failure', async () => {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -10,7 +10,7 @@ const bin = name => fileURLToPath(new URL('../../bin/' + name + '.js', import.me
 const exec = promisify(execFile);
 
 export async function openShoppingClient(name) {
-  const client = new Client({name, version:'1'});
+  const client = new ReleaseCheckClient({name, version:'1'});
   const url = process.env.FARMACIAS_TEST_MCP_URL;
   await client.connect(url ? new StreamableHTTPClientTransport(new URL(url)) :
     new StdioClientTransport({command:process.execPath, args:[bin('server')]}));

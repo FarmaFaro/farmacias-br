@@ -4,7 +4,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -15,7 +15,7 @@ const run=promisify(execFile);
 const ids=['drogasil','paguemenos','drogariasaopaulo'];
 const version=createRequire(import.meta.url)('../package.json').version;
 const endpoint=process.env.FARMACIAS_TEST_MCP_URL;
-const client=new Client({name:'selected-directory-check',version:'1'});
+const client=new ReleaseCheckClient({name:'selected-directory-check',version:'1'});
 function verify(data,retailers,local) {
   assert.equal(data.status,'checked');
   assert.deepEqual(data.results.map(r=>r.retailerId),retailers);

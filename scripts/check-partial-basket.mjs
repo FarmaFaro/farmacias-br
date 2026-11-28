@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -73,7 +73,7 @@ if(surface!=='mcp') {
   verify(JSON.parse(stdout),'CLI');
 }
 if(surface!=='cli') {
-  const client=new Client({name:'partial-basket-release-check',version:'1'});
+  const client=new ReleaseCheckClient({name:'partial-basket-release-check',version:'1'});
   try {
     const url=process.env.FARMACIAS_TEST_MCP_URL;
     await client.connect(url ? new StreamableHTTPClientTransport(new URL(url)) :

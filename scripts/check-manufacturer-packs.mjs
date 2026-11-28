@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -8,7 +8,7 @@ const [zipcode] = process.argv.slice(2);
 if (!/^\d{5}-?\d{3}$/.test(zipcode ?? '')) throw Error('Supply a test CEP.');
 const retailer = 'paguemenos';
 const ten = 'paracetamol da Medquímica, 750 mg, caixa de 10 comprimidos';
-const client = new Client({name:'manufacturer-pack-check', version:'1'});
+const client = new ReleaseCheckClient({name:'manufacturer-pack-check', version:'1'});
 const remote = process.env.FARMACIAS_TEST_URL;
 const transport = remote ? new StreamableHTTPClientTransport(new URL(remote)) :
   new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../bin/server.js',import.meta.url))]});

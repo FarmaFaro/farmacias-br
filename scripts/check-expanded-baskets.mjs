@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -13,7 +13,7 @@ const all = ['drogasil','paguemenos','drogariasaopaulo'];
 const item = {query:'Patz GTS em gotas, frasco de 20 mL',brand:'Patz GTS',includeGenerics:false};
 const exec = promisify(execFile);
 const bin = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
-const client = new Client({name:'expanded-basket-check',version:'1'});
+const client = new ReleaseCheckClient({name:'expanded-basket-check',version:'1'});
 
 async function mcp(retailers,zipcode,expandSearch) {
   const response = await client.callTool({name:'plan_purchase',

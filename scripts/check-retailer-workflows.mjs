@@ -4,14 +4,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const origins = process.argv.slice(2);
 assert.ok(origins.length === 2 && origins.every(o => /^\d{5}-?\d{3}$/.test(o)),
   'Usage: node scripts/check-retailer-workflows.mjs CEP1 CEP2');
 const directory = await mkdtemp(join(tmpdir(), 'farmacias-audit-'));
-const client = new Client({name:'retailer-workflows',version:'1'});
+const client = new ReleaseCheckClient({name:'retailer-workflows',version:'1'});
 const passed = [], failed = [];
 async function call(name,args) {
   const response = await client.callTool({name:'pharmacy_'+name,arguments:args}, undefined, {timeout:180000});

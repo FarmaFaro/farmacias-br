@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const origins = process.argv.slice(2);
 if (origins.length !== 2 || origins.some(value => !/^\d{5}-?\d{3}$/.test(value))) throw Error('Supply two test CEPs.');
 const retailers = ['drogasil','paguemenos','drogariasaopaulo'];
-const client = new Client({name:'shopping-scope-check',version:'1'});
+const client = new ReleaseCheckClient({name:'shopping-scope-check',version:'1'});
 const binary = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const execute = promisify(execFile);
 const cases = [

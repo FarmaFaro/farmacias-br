@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {createRetailer} from 'paguemenos-cli/vtex';
@@ -14,7 +14,7 @@ assert.ok(ceps.length === 2 && ceps.every(s=>/^\d{5}-?\d{3}$/.test(s)), 'Informe
 const query='paracetamol Prati 750 mg 20 comprimidos';
 const presentation='7899547543766';
 const run=promisify(execFile);
-const client=new Client({name:'check-fixed-branch-pickup',version:'1'});
+const client=new ReleaseCheckClient({name:'check-fixed-branch-pickup',version:'1'});
 const endpoint=process.env.FARMACIAS_TEST_MCP_URL;
 const path = file => fileURLToPath(new URL(file,import.meta.url));
 async function cli(bin,args) {

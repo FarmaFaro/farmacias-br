@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const origins = process.argv.slice(2);
@@ -11,7 +11,7 @@ if (origins.length !== 2 || origins.some(s => !/^\d{5}-?\d{3}$/.test(s))) throw 
 const query = 'paracetamol 750 mg 20 comprimidos';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const missingPack = 'Patz GTS em gotas, frasco de 30 mL';
-const client = new Client({name:'counter-prices-check',version:'1'});
+const client = new ReleaseCheckClient({name:'counter-prices-check',version:'1'});
 await client.connect(new StdioClientTransport({command:process.execPath,args:[root+'bin/server.js']}));
 
 try {

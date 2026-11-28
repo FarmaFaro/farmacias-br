@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const hosts = {drogasil:'www.drogasil.com.br', paguemenos:'www.paguemenos.com.br', drogariasaopaulo:'www.drogariasaopaulo.com.br'};
@@ -22,7 +22,7 @@ async function cli(name,...args) {
   const {stdout} = await run(process.execPath,[entry('farmacias'),name,...args],{env:{...process.env,...env},timeout:120000});
   return JSON.parse(stdout);
 }
-const client = new Client({name:'snapshot-check',version:'1'});
+const client = new ReleaseCheckClient({name:'snapshot-check',version:'1'});
 async function mcp(name,args) {
   const reply = await client.callTool({name:'pharmacy_'+name,arguments:args});
   assert.ok(!reply.isError,name);

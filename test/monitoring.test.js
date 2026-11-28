@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createMonitoring, observations } from '../src/monitoring.js';
-import { createServer } from '../src/server.js';
+import { createMonitoring, observations, releaseCheckMarker } from '../src/monitoring.js';
+import { createServer, localApp } from '../src/server.js';
+import { operations } from '../src/index.js';
+import { ReleaseCheckClient } from '../scripts/lib/release-check-client.mjs';
+import { once } from 'node:events';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 const dsn = 'https://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb@example.invalid/2';
@@ -33,13 +37,49 @@ test('records the failed basket line, ordinary zero stock, and the successful de
   const payloads = envelopes.map(e => JSON.parse(e.trim().split('\n')[2]));
   const issues = payloads.filter(p=>p.fingerprint);
   assert.equal(issues.length, 2);
-  assert.deepEqual(issues[0].tags, {operation:'plan_purchase', retailer:'drogasil', shape:'name.strength.form.release.pack', outcome:'lookup_miss'});
+  assert.deepEqual(issues[0].tags, {operation:'plan_purchase', retailer:'drogasil', shape:'name.strength.form.release.pack', outcome:'lookup_miss', traffic:'unmarked'});
   assert.equal(issues[1].tags.outcome, 'handler_exception');
   assert.equal(journal.length, 2);
   for (const data of [...envelopes, ...journal]) assert.doesNotMatch(data, /Segredo|123456789|11111|address\.private|authorization/i);
   const metrics = payloads.flatMap(p => p.items ?? []);
   assert.deepEqual(metrics.map(m=>m.attributes.outcome.value).sort(),
     ['clarification','handler_exception','lookup_miss','zero_stock']);
+});
+
+test('stateless HTTP keeps marked acceptance calls in separate issue groups and metric counters', async t => {
+  const envelopes = [], journal = [];
+  const monitor = createMonitoring(dsn, {journal:line => journal.push(line), send:async (_url,init) => {
+    envelopes.push(init.body);
+    return new Response('{}');
+  }});
+  t.mock.method(operations, 'product', async () => ({status:'unknown_sku'}));
+  const listener = localApp(monitor).listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  const url = new URL('http://127.0.0.1:'+listener.address().port+'/mcp');
+  const check = new ReleaseCheckClient({name:'verification',version:'1'});
+  const normal = new Client({name:'ordinary',version:'1'});
+  try {
+    for (const client of [check,normal]) await client.connect(new StreamableHTTPClientTransport(url));
+    const params = {name:'pharmacy_product', arguments:{retailer:'paguemenos',sku:'731975'}};
+    const calls = await Promise.all([
+      check.callTool(params), normal.callTool(params),
+      normal.callTool({...params, _meta:{[releaseCheckMarker]:'private-test-value'}}),
+    ]);
+    assert.ok(calls.every(call => call.structuredContent.status === 'unknown_sku'));
+  } finally {
+    await Promise.allSettled([check.close(),normal.close()]);
+    listener.close();
+    await monitor.close();
+  }
+  const payloads = envelopes.map(e => JSON.parse(e.trim().split('\n')[2]));
+  const issues = payloads.filter(p => p.fingerprint);
+  const original = ['farmacias-br','product','paguemenos','lookup_miss','identifier'];
+  assert.deepEqual(issues.filter(p => p.tags.traffic === 'unmarked').map(p => p.fingerprint),[original,original]);
+  assert.deepEqual(issues.filter(p => p.tags.traffic === 'release_check').map(p => p.fingerprint),[[...original,'release_check']]);
+  const metrics = payloads.flatMap(p => p.items ?? []);
+  assert.deepEqual(Object.fromEntries(metrics.map(m => [m.attributes.traffic.value,m.value])), {unmarked:2,release_check:1});
+  assert.deepEqual(journal.map(line => JSON.parse(line).traffic).sort(), ['release_check','unmarked','unmarked']);
+  assert.doesNotMatch([...envelopes,...journal].join(' '), /private-test-value|\b731975\b/);
 });
 test('isolates a source failure from an uncovered area and handles missing SKU entries', () => {
   const rows = observations('pharmacy_prices', {query:'Example'}, { checkedRetailers:[

@@ -1,6 +1,7 @@
 import {describeUnfilled, describePickupStop, describePlanDifference} from 'paguemenos-cli/pickup-plans';
 import {publishedAddress} from './stock-coverage.js';
 import {clarifyLookup} from './name-choices.js';
+import {releaseCheckMarker} from './monitoring.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -274,7 +275,8 @@ export function createServer(monitor = null) {
   const registry = {
     registerTool(name, options, handler) {
       const description = options.description + ' ' + productNames;
-      const run = monitor ? (args, extra) => monitor.run(name, args, () => handler(args, extra)) : handler;
+      const run = monitor ? (args, extra) =>
+        monitor.run(name, args, () => handler(args, extra), extra?._meta?.[releaseCheckMarker] === true) : handler;
       return server.registerTool(name, {...options, description}, run);
     },
   };

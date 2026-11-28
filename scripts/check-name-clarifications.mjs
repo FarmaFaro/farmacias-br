@@ -1,10 +1,10 @@
 // Live catalog acceptance through stdio MCP. No lookup requires an origin.
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-const client = new Client({name:'name-clarification-check', version:'1'});
+const client = new ReleaseCheckClient({name:'name-clarification-check', version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint
   ? new StreamableHTTPClientTransport(new URL(endpoint))

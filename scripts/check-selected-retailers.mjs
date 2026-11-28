@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
@@ -30,7 +30,7 @@ const cli = async args => {
   const result = await execute(process.execPath, [fileURLToPath(new URL('farmacias.js',root)), ...args], {maxBuffer: 16 * 1024 * 1024});
   return JSON.parse(result.stdout);
 };
-const client = new Client({name:'selection-acceptance',version:'1'});
+const client = new ReleaseCheckClient({name:'selection-acceptance',version:'1'});
 const call = async (name,args) => {
   const response = await client.callTool({name:'pharmacy_'+name,arguments:args},undefined,{timeout:180000});
   assert.ok(!response.isError,name);

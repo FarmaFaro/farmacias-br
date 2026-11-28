@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -13,7 +13,7 @@ const bin=file=>fileURLToPath(new URL('../bin/'+file,import.meta.url));
 const query='Frontal 2 mg 30 comprimidos de liberação imediata';
 const ids=['drogasil','paguemenos','drogariasaopaulo'];
 const run=promisify(execFile);
-const client=new Client({name:'presentations-acceptance',version:'1'});
+const client=new ReleaseCheckClient({name:'presentations-acceptance',version:'1'});
 const expected=new Map();
 function verifyProducts(group, local, fixed) {
   if (local && group.status==='no_stock') {

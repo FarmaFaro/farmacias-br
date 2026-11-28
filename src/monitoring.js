@@ -18,6 +18,7 @@ const incomplete = new Set(['incomplete_presentation', 'no_prices', 'unconfirmed
 const clarifications = new Set(['ambiguous', 'choose_reference', 'presentation_options', 'conflicting_release',
   'needs_generic_preference', 'choose_manufacturer', 'needs_name_confirmation', 'requires_retailer', 'requires_cep', 'requires_origin', 'location_unconfirmed']);
 const uuid = () => randomUUID().replaceAll('-', '');
+export const releaseCheckMarker = 'farmacias-br/release-check';
 
 function retailerId(value) {
   return chains.get(value) ?? ([...chains.values()].includes(value) ? value : 'all');
@@ -171,27 +172,30 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
     // The SDK tracks transport failures and enforces Sentry's quota backoff.
     void Promise.resolve(transport.send(envelope)).catch(() => {});
   }
-  function record(observation) {
+  function record(observation, releaseCheck = false) {
     const { operation, retailer, shape, outcome } = observation;
-    const key = JSON.stringify([operation, retailer, shape, outcome]);
+    const traffic = releaseCheck === true ? 'release_check' : 'unmarked';
+    const key = JSON.stringify([operation, retailer, shape, outcome, traffic]);
     totals.set(key, (totals.get(key) ?? 0) + 1);
     if (!failures.has(outcome)) return;
     // A safe local record remains available to the operator during transport outages.
-    journal(JSON.stringify({ event: 'farmacias.lookup_issue', release, ...observation }));
+    journal(JSON.stringify({ event: 'farmacias.lookup_issue', release, ...observation, traffic }));
     const id = uuid();
+    const fingerprint = ['farmacias-br', operation, retailer, outcome, shape];
+    if (traffic === 'release_check') fingerprint.push(traffic);
     submit([{ event_id: id }, [[{ type: 'event' }, {
       event_id: id, timestamp: Date.now()/1000, platform: 'node', release, environment: 'production',
       level: ['service_exit','upstream_failure','timeout','handler_exception','canary_mismatch'].includes(outcome) ? 'error' : 'warning',
       message: 'Farmácias BR · ' + operation + ' · ' + outcome,
-      fingerprint: ['farmacias-br', operation, retailer, outcome, shape],
-      tags: { operation, retailer, shape, outcome },
+      fingerprint,
+      tags: { operation, retailer, shape, outcome, traffic },
     }]]]);
   }
   function flushCounts() {
     const items = [];
     for (const [key, value] of totals) {
-      const [operation, retailer, shape, outcome] = JSON.parse(key);
-      const attributes = Object.fromEntries(Object.entries({ operation, retailer, shape, outcome, release, environment: 'production' })
+      const [operation, retailer, shape, outcome, traffic] = JSON.parse(key);
+      const attributes = Object.fromEntries(Object.entries({ operation, retailer, shape, outcome, traffic, release, environment: 'production' })
         .map(([k,v]) => [k, { type: 'string', value: v }]));
       items.push({ name: 'farmacias.lookup.outcomes', type: 'counter', value,
         timestamp: Date.now()/1000, trace_id: uuid(), attributes });
@@ -201,33 +205,33 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
       content_type: 'application/vnd.sentry.items.trace-metric+json' }, { version: 2, items }]]]);
     if (drops) { warn('Farmácias BR monitoring: ' + drops + ' dropped delivery units'); drops = 0; }
   }
-  function observe(operation, args, result, errorOutcome) {
+  function observe(operation, args, result, releaseCheck, errorOutcome) {
     try {
       for (const entry of observations(operation, args, result)) {
-        record(errorOutcome ? { ...entry, outcome: errorOutcome } : entry);
+        record(errorOutcome ? { ...entry, outcome: errorOutcome } : entry, releaseCheck);
       }
     } catch { drops++; }
   }
   const timer = setInterval(flushCounts, intervalMs);
   timer.unref();
   return {
-    async run(operation, args, handler) {
+    async run(operation, args, handler, releaseCheck = false) {
       let result;
       try { result = await handler(); }
       catch (error) {
         const timedOut = ['TimeoutError','AbortError'].includes(error?.name) ||
           ['ETIMEDOUT','UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code);
-        observe(operation, args, {}, timedOut ? 'timeout' : 'handler_exception');
+        observe(operation, args, {}, releaseCheck, timedOut ? 'timeout' : 'handler_exception');
         throw error;
       }
-      observe(operation, args, result?.structuredContent ?? result ?? {});
+      observe(operation, args, result?.structuredContent ?? result ?? {}, releaseCheck);
       return result;
     },
     canary(passed, kind) {
       const shape = ['release','pack','form'].includes(kind) ? kind : 'unspecified';
-      record({ operation: 'presentation_canary', retailer: 'drogasil', shape, outcome: passed ? 'ok' : 'canary_mismatch' });
+      record({ operation: 'presentation_canary', retailer: 'drogasil', shape, outcome: passed ? 'ok' : 'canary_mismatch' }, true);
     },
-    serviceExit() { record({ operation: 'service', retailer: 'all', shape: 'unspecified', outcome: 'service_exit' }); },
+    serviceExit(releaseCheck = false) { record({ operation: 'service', retailer: 'all', shape: 'unspecified', outcome: 'service_exit' }, releaseCheck); },
     async close() { clearInterval(timer); flushCounts(); return await transport.flush(4500); },
   };
 }

@@ -1,13 +1,13 @@
 // Run with a caller-supplied test CEP. Live catalogs can change independently of this release.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const [zipcode] = process.argv.slice(2);
 assert.match(zipcode ?? '',/^\d{5}-?\d{3}$/,'Informe um CEP de teste.');
-const client = new Client({name:'registered-presentation-comparison',version:'1'});
+const client = new ReleaseCheckClient({name:'registered-presentation-comparison',version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
   new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../bin/server.js',import.meta.url))]});

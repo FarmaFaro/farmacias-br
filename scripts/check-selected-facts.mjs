@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -11,7 +11,7 @@ const run = promisify(execFile);
 const entry = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const ids = ['drogasil','paguemenos','drogariasaopaulo'];
 const queries = ['Rivotril', 'tansulosina Eurofarma'];
-const client = new Client({name:'selected-facts-check',version:'1'});
+const client = new ReleaseCheckClient({name:'selected-facts-check',version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
   new StdioClientTransport({command:process.execPath,args:[entry('server')]});

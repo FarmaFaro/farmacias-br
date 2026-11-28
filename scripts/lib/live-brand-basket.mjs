@@ -23,15 +23,21 @@ export async function quoteMcp(client, args) {
   return reply.structuredContent;
 }
 
-export async function quoteBrandOnlyCli({items, retailers, origin}) {
+export function quoteBrandOnlyCli(args) {
+  assert.ok(args.items.every(item => item.includeGenerics === false));
+  return quoteNamedCli(args);
+}
+
+export async function quoteNamedCli({items, retailer, retailers, origin}) {
   const flags = items.flatMap((line, index) => {
-    assert.equal(line.includeGenerics, false);
+    assert.equal(typeof line.includeGenerics, 'boolean');
     const label = String.fromCharCode(65 + index);
     const selections = Object.entries(line.selectedSkus ?? {}).flatMap(([id,sku]) => ['--sku',label+'='+id+':'+sku]);
     const quantity = line.quantity === undefined ? [] : ['--quantity',label+'='+line.quantity];
-    return ['--brand',label+'='+line.brand,'--brand-only',label,...quantity,...selections];
+    return ['--brand',label+'='+line.brand,line.includeGenerics ? '--include-generics' : '--brand-only',label,...quantity,...selections];
   });
+  const scope = retailer ? ['--retailer',retailer] : ['--retailers',retailers.join(',')];
   const {stdout} = await exec(process.execPath, [bin('farmacias'),'plan',...items.map(line => line.query),
-    '--retailers',retailers.join(','),'--cep',origin.zipcode,...flags], {maxBuffer:32_000_000,timeout:240000});
+    ...scope,'--cep',origin.zipcode,...flags], {maxBuffer:32_000_000,timeout:240000});
   return JSON.parse(stdout);
 }

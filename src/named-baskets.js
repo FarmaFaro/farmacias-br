@@ -4,6 +4,7 @@ import {quoteChosenOffers,quoteShoppingList,shoppingSource} from 'paguemenos-cli
 import {fixedStoreSource} from 'paguemenos-cli/compare';
 import {crossRetailerPlans} from 'paguemenos-cli/pickup-plans';
 import {providers} from './providers.js';
+import {basketGenericOutcomes} from './basket-generics.js';
 import {basketCoverage, expandedBranches} from './stock-coverage.js';
 export {basketCoverage} from './stock-coverage.js';
 import {nameChoices, choiceFollowup} from './name-choices.js';
@@ -91,6 +92,7 @@ export function compactPartnerAlternatives(result) {
     return {sku, gtin, sellerId, seller, name, type, currentPrice, listPrice, currency,
       productUrl, priceScope, observedAt, localStatus, requestedQuantity, matchBasis,
       ...(product.manufacturer && {manufacturer:product.manufacturer}),
+      ...(product.role && {role:product.role}),
       ...(product.pickupVerification && {pickupVerification:product.pickupVerification}),
       ...(product.pickupAtStore && {pickupAtStore:product.pickupAtStore}),
       branchQuantity:null, closestPickupPointId:product.closestQuotedPickup?.pickupPointId ?? null, methods};
@@ -110,7 +112,7 @@ function withCatalogMisses(retailerId, result, items) {
   return misses.length ? {...result, catalogMisses:misses} : result;
 }
 
-export async function planSelectedBaskets(args,{resolve=resolveMedication, plan:customPlan, clarify=nameChoices, providers:retailersById=providers}={}) {
+async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clarify=nameChoices, providers:retailersById=providers}={}) {
   const {items,retailer}=args;
   const ids=selectedRetailers(args);
   const sources = new Map();
@@ -194,8 +196,14 @@ export async function planSelectedBaskets(args,{resolve=resolveMedication, plan:
     results:summaries, ...(expandedSearch && {expandedSearch}), ...(ids.length > 1 && comparison && {crossRetailerPlans:overall})};
 }
 
+export async function planSelectedBaskets(args, dependencies) {
+  const data = await planBasket(args, dependencies);
+  const genericOutcomes = basketGenericOutcomes(data, args.items, args.retailer);
+  return genericOutcomes.length ? {...data, genericOutcomes} : data;
+}
+
 export const purchaseDescription =
-  'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Send the names as given, including brand and presentation. This tool resolves all products and obtains the checkout quotes itself. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
+  'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Send the names as given, including brand and presentation. This tool resolves all products and obtains the checkout quotes itself. Use genericOutcomes to report the authorized generic search for each item. Incomplete presentation evidence is a final finding for this search. A second comparison is unnecessary. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
   'No pharmacy named or “qualquer uma” means all three: omit retailer and retailers. Use retailer only for a chain the shopper actually chose, and retailers for a chosen group. ' +
   'Keep that scope through clarification of pack size, dose, and generic preferences. A catalog used for clarification does not set the shopping scope. ' +
   'For “na minha loja mais próxima” set store to nearest and check one directory branch per selected chain. Use fixedStore for the branch identity and pickupAtStore for the outcome. A missing pickup offer at that store does not establish zero units. Once a fixed branch is checked, answer for it and finish. Check additional branches only if the shopper asks for them. For the nearest place offering pickup omit store. ' +

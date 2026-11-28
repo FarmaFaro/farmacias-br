@@ -1,6 +1,7 @@
 import {describePickupEstimate} from 'paguemenos-cli/fulfillment-timing';
 import {describeUnfilled, describePickupStop, describePlanDifference} from 'paguemenos-cli/pickup-plans';
 import {publishedAddress} from './stock-coverage.js';
+import {describeBasketGenerics} from './basket-generics.js';
 import {clarifyLookup} from './name-choices.js';
 import {releaseCheckMarker} from './monitoring.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -277,7 +278,7 @@ export function shoppingReply(response) {
   if (onlyCatalogMisses && !itinerary && !data.nextAction) guidance.nextAction = 'answer_with_catalog_miss';
   if (compared.length && !itinerary && !data.nextAction) guidance.nextAction = 'show_presentation_comparisons';
   if (awaitingPack && !completePlan) guidance.nextAction = 'clarify_presentation';
-  const notes = [itinerary,...Object.entries(guidance).filter(([key]) => key !== 'nextAction').map(([,text]) => text)].filter(Boolean);
+  const notes = [describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,...Object.entries(guidance).filter(([key]) => key !== 'nextAction').map(([,text]) => text)].filter(Boolean);
   if (!notes.length) return response;
   const structuredContent = { ...data, ...guidance };
   return { ...response, structuredContent, content: [

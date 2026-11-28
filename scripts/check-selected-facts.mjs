@@ -36,8 +36,19 @@ function verify(data, retailers) {
     assert.ok(brand.products.some(p=>/2[,.]5\s*mg\s*\/\s*ml/i.test(
       [...p.strengths??[],...p.ingredients?.map(i=>i.strength)??[]].join(' '))));
     if (group.retailerId === 'drogariasaopaulo') {
+      const tablets = brand.products.find(p => p.gtin === '7898581710424');
+      assert.ok(tablets, 'the 2 mg box of 30 tablets must be present');
+      assert.deepEqual(tablets.routes,['Oral']);
+      assert.equal(tablets.routeEvidence?.url,tablets.source);
+      assert.equal(tablets.routeEvidence?.source,'retailer_pack_description');
       const pack = ingredient.unconfirmedProducts.find(p=>/^Stub\b/i.test(p.name));
       assert.ok(pack);
+      const generic = ingredient.unconfirmedProducts.find(p=>p.type==='Genérico' &&
+        p.manufacturerClaims?.some(claim=>claim.source==='retailer_item_title'));
+      assert.ok(generic && generic.sku !== pack.sku);
+      assert.equal(generic.manufacturer,null);
+      assert.ok(!ingredient.products.some(p=>p.sku===generic.sku));
+      assert.deepEqual(generic.manufacturerClaims.map(c=>c.name.toLowerCase()).sort(),['biolab','eurofarma']);
       assert.equal(pack.manufacturer,null);
       assert.ok(!ingredient.products.some(p=>p.sku===pack.sku));
       assert.deepEqual(pack.manufacturerClaims.map(c=>c.name.toLowerCase()).sort(),['biolab','eurofarma']);

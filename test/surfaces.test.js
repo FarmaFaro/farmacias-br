@@ -148,6 +148,12 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
         assert.ok(inputSchema.properties.coordinates && inputSchema.properties.zipcode, name);
         assert.ok(!inputSchema.required?.includes('zipcode'), name);
       }
+      assert.deepEqual(tools.find(t=>t.name==='compare_pharmacy_prices').inputSchema,
+        tools.find(t=>t.name==='pharmacy_prices').inputSchema);
+      const twoOrigins = await client.callTool({name:'compare_pharmacy_prices',
+        arguments:{query:'Exemplo',zipcode:'01001000',coordinates:{latitude:0,longitude:0}}});
+      assert.ok(twoOrigins.isError);
+      assert.match(twoOrigins.content[0].text,/apenas uma origem/);
       assert.equal(tools.find(t=>t.name==='pharmacy_snapshot').annotations.readOnlyHint,false);
       for (const name of ['read_catalog_snapshot', 'pharmacy_read_snapshot']) {
         const {properties} = tools.find(t => t.name === name).inputSchema;

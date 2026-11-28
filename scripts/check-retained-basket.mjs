@@ -1,11 +1,6 @@
 // Supply a test CEP where both requested presentations currently have a pickup offer.
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
-import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
-import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {openShoppingClient, quoteMcp, quoteBrandOnlyCli} from './lib/live-brand-basket.mjs';
 
 const [zipcode, scenario='ever-care'] = process.argv.slice(2);
 assert.ok(['ever-care','split-pickup'].includes(scenario), 'Use ever-care ou split-pickup');
@@ -18,29 +13,6 @@ const items = [
     ? {query:'Solução fisiológica Dauf Pro Soro 0,9% 500 mL', brand:'Dauf', includeGenerics:false}
     : {query:'Descongestionante nasal spray Ever Care', brand:'Ever Care', includeGenerics:false},
 ];
-const bin = file => fileURLToPath(new URL('../bin/'+file+'.js',import.meta.url));
-const exec = promisify(execFile);
-const client = new Client({name:'check-retained-basket',version:'1'});
-
-async function cli(lines) {
-  const flags = lines.flatMap((line,index) => {
-    const label = String.fromCharCode(65+index);
-    const selections = Object.entries(line.selectedSkus ?? {}).flatMap(([id,sku])=>['--sku',label+'='+id+':'+sku]);
-    return ['--brand',label+'='+line.brand,'--brand-only',label,...selections];
-  });
-  const {stdout} = await exec(process.execPath,[bin('farmacias'),'plan',...lines.map(line=>line.query),
-    '--retailers',retailers.join(','),'--cep',zipcode,...flags],{maxBuffer:16_000_000,timeout:240000});
-  return JSON.parse(stdout);
-}
-
-async function mcp(lines) {
-  const response = await client.callTool({name:'plan_purchase',arguments:{retailers,items:lines,origin:{zipcode}}},
-    undefined,{timeout:240000});
-  assert.ok(!response.isError);
-  assert.equal(response.structuredContent.nextAction,'answer_with_plan');
-  return response.structuredContent;
-}
-
 function verifySplit(result) {
   // A catalog miss explains this observation only for the selected retailer and request.
   assert.deepEqual(result.completeRetailers, [], 'Uma só rede passou a atender a cesta');
@@ -93,10 +65,15 @@ function chosenProducts(result) {
   return choices;
 }
 
+const client = await openShoppingClient('check-retained-basket');
 try {
-  const url = process.env.FARMACIAS_TEST_MCP_URL;
-  await client.connect(url ? new StreamableHTTPClientTransport(new URL(url)) :
-    new StdioClientTransport({command:process.execPath,args:[bin('server')]}));
+  const request = lines => ({retailers,items:lines,origin:{zipcode}});
+  const cli = lines => quoteBrandOnlyCli(request(lines));
+  const mcp = async lines => {
+    const result = await quoteMcp(client, request(lines));
+    assert.equal(result.nextAction,'answer_with_plan');
+    return result;
+  };
   for (const [surface,lookup] of [['CLI',cli],['MCP',mcp]]) {
     const result = await lookup(items);
     const chosen = chosenProducts(result);

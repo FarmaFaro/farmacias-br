@@ -69,6 +69,11 @@ try {
           assert.equal(page.state,'succeeded',retailerId+' '+(page.error ?? page.state));
           assert.equal(page.count,1,retailerId);
           verifyRow(page.records[0],retailerId);
+          const selected = surface === 'cli'
+            ? await cli('read_snapshot', runId, '--fields', 'name,currentPrice')
+            : await mcp('read_snapshot', {runId, fields:['name','currentPrice']});
+          const {name, currentPrice} = page.records[0];
+          assert.deepEqual(selected, {...page, records:[{name, currentPrice}]});
           assert.deepEqual(await cli('export_snapshot',runId,'--format','json'),page.records);
         }
         console.log('PASS',surface,retailers.join('+'));

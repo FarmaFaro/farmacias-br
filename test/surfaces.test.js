@@ -149,6 +149,11 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
         assert.ok(!inputSchema.required?.includes('zipcode'), name);
       }
       assert.equal(tools.find(t=>t.name==='pharmacy_snapshot').annotations.readOnlyHint,false);
+      for (const name of ['read_catalog_snapshot', 'pharmacy_read_snapshot']) {
+        const {properties} = tools.find(t => t.name === name).inputSchema;
+        assert.ok(properties.fields.items.enum.includes('name'));
+        assert.ok(properties.fields.items.enum.includes('currentPrice'));
+      }
       for (const name of ['pharmacy_snapshot','collect_catalog_snapshot']) {
         const {inputSchema} = tools.find(tool => tool.name === name);
         assert.deepEqual(inputSchema.properties.queries.default, ['paracetamol']);

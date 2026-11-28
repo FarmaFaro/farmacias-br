@@ -104,6 +104,7 @@ farmacias stores --retailers paguemenos,drogariasaopaulo --cep "$CEP" --limit 3
 farmacias snapshot loratadina paracetamol --retailer drogariasaopaulo --max-items 10
 farmacias snapshot --retailers drogasil,paguemenos --max-items 1
 farmacias read_snapshot "$RUN_ID" --limit 5
+farmacias read_snapshot "$RUN_ID" --limit 5 --fields name,currentPrice
 ```
 
 Quando a coleta omite os termos, ela pesquisa paracetamol nas redes escolhidas. O limite padrão é de 20 produtos por rede.

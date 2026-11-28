@@ -15,10 +15,11 @@ farmacias suggest morfi
 farmacias search morfina --retailer paguemenos
 farmacias product 81128 --retailer drogasil
 farmacias stock 81128 --retailer drogasil --cep "$CEP"
-farmacias prices 81128 --retailer drogasil --cep "$CEP"
+farmacias prices "Tylenol 750 mg 20 comprimidos"
+farmacias prices "Tylenol 750 mg 20 comprimidos" --cep "$CEP"
 ```
 
-Cada SKU pertence a uma rede. A comparação entre redes valida o código de barras e a apresentação antes de ordenar as ofertas pelo preço. O resultado separa valores verificados para a localização informada de ofertas de vitrine. Frete e descontos de programas pessoais podem alterar o total. A busca no catálogo e a consulta de informações de um produto funcionam sem CEP.
+Cada SKU pertence a uma rede. A comparação entre redes valida o código de barras e a apresentação antes de ordenar as ofertas pelo preço. O resultado separa valores verificados para a localização informada de ofertas de vitrine. Frete e descontos de programas pessoais podem alterar o total. Sem localização, a consulta de preços usa as ofertas online da mesma embalagem, em ordem de preço de venda. O preço de lista pertence ao mesmo vendedor. Retirada e estoque por filial exigem uma consulta local. A busca no catálogo e a consulta de informações de um produto também funcionam sem CEP.
 
 Na Pague Menos e na Drogaria São Paulo, uma busca por nome incompleto ou com erro pode pedir confirmação. O MCP devolve uma proposta e a pergunta “Você quis dizer …?”. Após “sim”, o cliente chama `pharmacy_search` com `confirmation.onYes`. Após “não”, chama `pharmacy_suggest` com `confirmation.onNo` para mostrar as outras sugestões. Se a pessoa pedir a lista completa, envie `listAll: true` a `pharmacy_suggest`. O endpoint `POST /api/v1/suggest` e a CLI também permitem consultar os termos. Cada produto da busca da Pague Menos inclui os princípios ativos informados pelo catálogo em `activeIngredients`. Uma lista vazia indica informação ausente.
 

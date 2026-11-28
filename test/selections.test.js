@@ -38,13 +38,14 @@ for(let mask=1;mask<8;mask++) {
   }
 }
 
-test('price and basket requests require exactly one complete origin', () => {
+test('online prices need no origin and local baskets require one complete origin', () => {
   for (const [schema,args] of [[schemas.prices,{query:'produto'}],
     [schemas.basket,{retailer:'paguemenos',items:[{sku:'2'}]}],
     [schemas.baskets,{retailers:['drogasil'],items:[{gtin}]}]]) {
     const coordinates = {latitude:0,longitude:0};
     assert.ok(schema.safeParse({...args,coordinates}).success);
-    for (const invalid of [{},{zipcode,coordinates},{coordinates:{latitude:0}},{coordinates:{latitude:0,longitude:181}}]) {
+    assert.equal(schema.safeParse(args).success, schema === schemas.prices);
+    for (const invalid of [{zipcode,coordinates},{coordinates:{latitude:0}},{coordinates:{latitude:0,longitude:181}}]) {
       assert.equal(schema.safeParse({...args,...invalid}).success,false);
     }
   }

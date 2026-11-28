@@ -21,7 +21,7 @@ const usage = `Farmácias BR
   farmacias read_snapshot <run-id> [--offset N --limit N] [--fields name,currentPrice]
   farmacias export_snapshot <run-id> [--format json|csv|xlsx]
   farmacias stock <SKU> --retailer ID (--cep CEP | --lat LAT --lon LON) [--quantity N | --all] [--max-branches N] [--expand]
-  farmacias prices <nome, SKU ou GTIN> (--cep CEP | --lat LAT --lon LON) [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
+  farmacias prices <nome, SKU ou GTIN> [--cep CEP | --lat LAT --lon LON] [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
   Resultados em JSON. Os identificadores de loja estão em farmacias retailers.`;
 try {
   if (process.argv[2] === 'plan') {

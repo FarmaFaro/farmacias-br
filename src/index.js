@@ -20,9 +20,10 @@ const sku = z.string().trim().regex(/^\d{1,20}$/);
 const zipcode = z.string().trim().regex(/^\d{5}-?\d{3}$/).refine(value => !/^0+-?0+$/.test(value), 'CEP inválido');
 const coordinates = z.strictObject({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 const location = { zipcode: zipcode.optional(), coordinates: coordinates.optional() };
-const withLocation = shape => z.strictObject({ ...shape, ...location })
-  .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas')
+const optionalLocation = shape => z.strictObject({ ...shape, ...location })
   .refine(value => !(value.zipcode && value.coordinates), 'Informe apenas uma origem');
+const withLocation = shape => optionalLocation(shape)
+  .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas');
 const query = z.string().trim().min(1).max(150);
 const infoScope = z.enum(['catalog','brazil']);
 const infoQueries = z.array(query).min(1).max(10);
@@ -76,7 +77,7 @@ export const schemas = {
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
-  prices: withLocation({ query, retailer: retailer.optional().describe('Retailer owning the numeric SKU in query'),
+  prices: optionalLocation({ query, retailer: retailer.optional().describe('Retailer owning the numeric SKU in query'),
     includeGenerics: z.boolean().default(false), retailers: selection.optional() }),
 };
 const stockEvidence = { drogasil: 'branch_quantity', paguemenos: 'fulfillment_quote',

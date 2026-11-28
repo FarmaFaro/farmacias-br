@@ -15,6 +15,12 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: npm ci
       - run: npm test
+      - name: Test the three standalone CLIs installed with this release
+        shell: bash
+        run: |
+          for retailer in drogasil paguemenos drogariasaopaulo; do
+            node node_modules/drogasil-cli/scripts/parity/cli.mjs "$retailer" "node_modules/.bin/$retailer" --strict
+          done
       - name: Install packed product and run its CLI
         run: |
           tarball=$(npm pack --silent)

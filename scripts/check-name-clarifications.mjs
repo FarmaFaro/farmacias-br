@@ -39,6 +39,10 @@ try {
   const presentations = [
     {typed:'rhibotriu sublingual', corrected:'rivotril sublingual', name:/rivotril/i,
       strength:/0[.,]25\s*mg\b/i, pack:/30\s*comprimidos?/i, form:/sublingua(?:l|is)/i},
+    {typed:'Rivortil por via sublingual 0,25 mg', corrected:'rivotril por via sublingual 0.25 mg', name:/rivotril/i,
+      strength:/0[.,]25\s*mg\b/i, pack:/30\s*comprimidos?/i, form:/sublingua(?:l|is)/i},
+    {typed:'Rivortil caixa com 30 comprimidos', corrected:'rivotril caixa com 30 comprimidos',
+      name:/rivotril/i, pack:/30\s*comprimidos?/i},
     {typed:'zoupidenn em gotas, frasco de 20 mL', corrected:'zolpidem em gotas, frasco de 20 ml', ingredient:/\bzolpidem\b/i,
       strength:/10\s*mg\s*\/\s*ml/i, pack:/20\s*ml\b/i, form:/gotas/i},
   ];
@@ -58,7 +62,7 @@ try {
           const label = [product.name,product.pack,product.dosageForm].filter(Boolean).join(' ');
           if (example.ingredient) assert.ok(product.activeIngredients?.some(name => example.ingredient.test(name)),group.retailerId);
           if (example.name) assert.match(product.name,example.name);
-          for (const pattern of [example.strength,example.pack,example.form]) assert.match(label,pattern);
+          for (const pattern of [example.strength,example.pack,example.form].filter(Boolean)) assert.match(label,pattern);
         }
       }
     }
@@ -105,6 +109,13 @@ try {
     }
     console.log(retailers.join(' + ') + ' passed');
   }
+  const uncertain = await call('pharmacy_search',{retailers:all,query:'Rivortil via sublingual 2 mg'});
+  assert.equal(uncertain.interaction,'awaiting_confirmation');
+  const rejected = await call('pharmacy_suggest',uncertain.confirmation.onNo);
+  assert.ok(['no_suggestions','suggestions'].includes(rejected.status));
+  assert.ok(rejected.suggestions.every(term=>!/\brivotril\b/i.test(term)));
+  const incompatible = await call('pharmacy_search',uncertain.confirmation.onYes);
+  assert.deepEqual(incompatible.results.map(group=>[group.status,group.products.length]),all.map(()=>['no_match',0]));
   for (const query of ['Rivotril sublingual 2 mg','Rivotril sublingual 0,25 mg 60 comprimidos','zolpidem em gotas, frasco de 30 mL']) {
     const negative = await call('pharmacy_search',{retailers:all,query});
     assert.deepEqual(negative.results.map(group => [group.status,group.products.length]),all.map(() => ['no_match',0]),query);

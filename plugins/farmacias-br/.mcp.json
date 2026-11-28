@@ -4,7 +4,7 @@
       "command": "npx",
       "args": [
         "--yes",
-        "--package=https://codeload.github.com/godely/farmacias-br/tar.gz/b853c0647b52f80e7237d8f2d048e2563d95c1d4",
+        "--package=https://codeload.github.com/godely/farmacias-br/tar.gz/0673eb01e0502a5776413e00b875a7eb2854e884",
         "--",
         "farmacias-mcp"
       ]

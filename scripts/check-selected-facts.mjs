@@ -38,6 +38,12 @@ function verify(data, retailers) {
     if (group.retailerId === 'drogariasaopaulo') {
       const pack = ingredient.unconfirmedProducts.find(p=>/^Stub\b/i.test(p.name));
       assert.ok(pack);
+      const generic = ingredient.unconfirmedProducts.find(p=>p.type==='Genérico' &&
+        p.manufacturerClaims?.some(claim=>claim.source==='retailer_item_title'));
+      assert.ok(generic && generic.sku !== pack.sku);
+      assert.equal(generic.manufacturer,null);
+      assert.ok(!ingredient.products.some(p=>p.sku===generic.sku));
+      assert.deepEqual(generic.manufacturerClaims.map(c=>c.name.toLowerCase()).sort(),['biolab','eurofarma']);
       assert.equal(pack.manufacturer,null);
       assert.ok(!ingredient.products.some(p=>p.sku===pack.sku));
       assert.deepEqual(pack.manufacturerClaims.map(c=>c.name.toLowerCase()).sort(),['biolab','eurofarma']);

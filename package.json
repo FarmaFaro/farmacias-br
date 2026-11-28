@@ -1,6 +1,6 @@
 {
   "name": "farmacias-br",
-  "version": "0.5.50",
+  "version": "0.5.51",
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -11,9 +11,9 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@sentry/core": "10.78.0",
-    "drogariasaopaulo-cli": "https://codeload.github.com/godely/drogariasaopaulo-cli/tar.gz/8544633af15e91963d86029b5a08064347fc2bb7",
+    "drogariasaopaulo-cli": "https://codeload.github.com/godely/drogariasaopaulo-cli/tar.gz/0821dc060865115f9d412fc4d76fe70f27564412",
     "drogasil-cli": "https://codeload.github.com/godely/drogasil-cli/tar.gz/51c87030277d8e08afe67150ee616e9907e21fff",
-    "paguemenos-cli": "https://codeload.github.com/godely/paguemenos-cli/tar.gz/9c3ed444417be574ce0e2c2f3e604979333e56ed",
+    "paguemenos-cli": "https://codeload.github.com/godely/paguemenos-cli/tar.gz/26d9c28895b3b7f7de40f7ec32dbe90c0f8c5b51",
     "zod": "^4.0.0"
   },
   "description": "Brazilian pharmacy catalogs, local offers and reported stock",

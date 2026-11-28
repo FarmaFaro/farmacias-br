@@ -1,3 +1,4 @@
+import {describePickupEstimate} from 'paguemenos-cli/fulfillment-timing';
 import {describeUnfilled, describePickupStop, describePlanDifference} from 'paguemenos-cli/pickup-plans';
 import {publishedAddress} from './stock-coverage.js';
 import {clarifyLookup} from './name-choices.js';
@@ -169,7 +170,9 @@ function itineraryText(result) {
         const price = Number.isFinite(pick.unitPriceBRL) ? currency.format(pick.unitPriceBRL) : 'preço a confirmar';
         const evidence = pick.evidence === 'quoted_pickup' ? 'retirada oferecida para a quantidade pedida' :
           pick.reportedStock + ' em estoque na filial, preço de referência';
-        text.push('   ' + pick.packs + ' × ' + pick.name + ' · ' + price + ' · ' + evidence + '.');
+        const estimate = pick.evidence === 'quoted_pickup' && describePickupEstimate(pick);
+        text.push('   ' + pick.packs + ' × ' + pick.name + ' · ' + price + ' · ' + evidence +
+          (estimate ? ' · previsão de retirada: '+estimate : '') + '.');
       }
     }
     for (const line of p.unfilled ?? []) text.push('Pendente: '+describeUnfilled(line));
@@ -195,8 +198,10 @@ function singlePickupReply(result) {
   const quantity = product.requestedQuantity === 1 ? 'uma caixa' : product.requestedQuantity+' caixas';
   const price = Number.isFinite(product.currentPrice) ? ', a '+currency.format(product.currentPrice)+' por caixa' : '';
   const km = point.distanceKm.toLocaleString('pt-BR',{maximumFractionDigits:2});
+  const estimate = describePickupEstimate(point);
   return 'Segundo o site, dá para retirar '+quantity+' de '+label+price+', na '+address+
-    ' ('+km+' km em linha reta), a filial mais próxima entre as que ofereceram retirada.';
+    ' ('+km+' km em linha reta), a filial mais próxima entre as que ofereceram retirada.' +
+    (estimate ? ' Previsão de retirada: '+estimate+'.' : '');
 }
 
 export function shoppingReply(response) {

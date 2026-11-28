@@ -35,7 +35,7 @@ Finish a basket with one optional question, e.g. “Alguma preferência? Pode re
 
 Se a pessoa já escolheu uma apresentação e pergunta “Qual loja tem duas caixas?”, use a seleção anterior, a localização compartilhada e a quantidade pedida em `find_nearby_stock` para a Drogasil. Se ela quer saber especificamente da loja mais próxima, leia nearestStore, inclusive quando a quantidade for zero ou desconhecida. Para opções de produtos, use a tabela de plan_purchase.
 
-“Dá pra pegar hoje?” é uma pergunta sobre quando a pessoa pode ir à loja. Diga qual opção a rede ofereceu. Use o prazo da retirada daquela loja quando disponível. Se ainda não houver prazo, diga isso em uma frase. O aviso de pedido pronto ou a confirmação expressa da loja é que permite dizer que separaram a caixa. Um telefonema serve para perguntar se ainda tem.
+“Dá pra pegar hoje?” é uma pergunta sobre quando a pessoa pode ir à loja. Diga qual opção a rede ofereceu. Para o item e a filial escolhidos, use a data e a hora de `shippingEstimateDate` ou, se só vier `shippingEstimate`, informe o prazo relativo. Em cestas, confira a previsão de cada item. A agenda semanal de retirada e o horário de funcionamento descrevem quando a loja atende. Se ainda não houver prazo, diga isso em uma frase. O aviso de pedido pronto ou a confirmação expressa da loja é que permite dizer que separaram a caixa. Um telefonema serve para perguntar se ainda tem.
 
 For medication facts alone, use only `get_medication_info` once with all names or exact SKUs. No CEP is needed.
 

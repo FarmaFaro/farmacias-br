@@ -103,10 +103,14 @@ test('the first MCP text block gives the complete trip before bulky retailer det
   const {shoppingReply,toolReply}=await import('../src/server.js');
   const r=await report(items,{drogasil:lines=>drug({A:10},lines),paguemenos:lines=>partner({B:[5,'b']},lines),
     drogariasaopaulo:lines=>partner({C:[4,'c']},lines)});
+  for (const stop of r.crossRetailerPlans.plans[0].stops) {
+    if (stop.retailerId==='paguemenos') stop.pickups[0].shippingEstimateDate='2026-05-12T14:10:00-03:00';
+  }
   const reply=shoppingReply(toolReply('plan_purchase',{},r));
   assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
   assert.equal(reply.structuredContent.crossRetailerPlans.plans[0].stopCount,3);
   assert.match(reply.content[0].text,/Cesta completa.*\n.*3 lojas/);
+  assert.match(reply.content[0].text,/previsão de retirada: 12\/05\/2026 às 14:10 \(UTC-03:00\)/);
   for(const name of ['Drogasil','Pague Menos','Drogaria São Paulo']) assert.ok(reply.content[0].text.includes(name));
 });
 

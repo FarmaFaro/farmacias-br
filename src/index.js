@@ -7,7 +7,7 @@ import { compareBaskets } from './baskets.js';
 import { retailerBasket, retailerComparison, catalogInfo, catalogType, requestsDrops } from 'drogasil-cli/retailer-workflows';
 import { alternativeNames } from 'drogasil-cli/medication-catalog';
 import { compareRetailPrices, readSnapshot } from 'drogasil-cli';
-import { snapshotQueriesSchema } from 'drogasil-cli/mcp-tools';
+import { snapshotFieldsSchema, snapshotQueriesSchema } from 'drogasil-cli/mcp-tools';
 import { providers } from './providers.js';
 import { nameChoices, choiceFollowup, clarifyLookup } from './name-choices.js';
 import { startSnapshots } from './snapshot-scopes.js';
@@ -20,9 +20,10 @@ const sku = z.string().trim().regex(/^\d{1,20}$/);
 const zipcode = z.string().trim().regex(/^\d{5}-?\d{3}$/).refine(value => !/^0+-?0+$/.test(value), 'CEP inválido');
 const coordinates = z.strictObject({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 const location = { zipcode: zipcode.optional(), coordinates: coordinates.optional() };
-const withLocation = shape => z.strictObject({ ...shape, ...location })
-  .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas')
+const optionalLocation = shape => z.strictObject({ ...shape, ...location })
   .refine(value => !(value.zipcode && value.coordinates), 'Informe apenas uma origem');
+const withLocation = shape => optionalLocation(shape)
+  .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas');
 const query = z.string().trim().min(1).max(150);
 const infoScope = z.enum(['catalog','brazil']);
 const infoQueries = z.array(query).min(1).max(10);
@@ -70,12 +71,13 @@ export const schemas = {
     .refine(ids => new Set(ids).size === ids.length, 'Rede repetida').optional(),
     queries:snapshotQueriesSchema(z), maxItems:z.number().int().min(1).max(1000).default(20)})
     .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione as redes para a coleta'),
-  read_snapshot: z.strictObject({runId:z.string().uuid(), offset:z.number().int().min(0).default(0), limit:z.number().int().min(1).max(1000).default(20)}),
+  read_snapshot: z.strictObject({runId:z.string().uuid(), offset:z.number().int().min(0).default(0),
+    limit:z.number().int().min(1).max(1000).default(20), fields:snapshotFieldsSchema(z)}),
   stock: withLocation({ retailer, sku, quantity: z.number().int().min(1).max(1000).optional(),
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
-  prices: withLocation({ query, retailer: retailer.optional().describe('Retailer owning the numeric SKU in query'),
+  prices: optionalLocation({ query, retailer: retailer.optional().describe('Retailer owning the numeric SKU in query'),
     includeGenerics: z.boolean().default(false), retailers: selection.optional() }),
 };
 const stockEvidence = { drogasil: 'branch_quantity', paguemenos: 'fulfillment_quote',

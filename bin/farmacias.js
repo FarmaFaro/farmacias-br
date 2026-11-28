@@ -18,10 +18,10 @@ const usage = `Farmácias BR
   farmacias basket SKU[:quantidade[:vendedor]]... --retailer ID (--cep CEP | --lat LAT --lon LON)
   farmacias info <nome>... (--retailer ID | --retailers ID,ID) [--brazil] [--page N --limit N]
   farmacias snapshot [consulta...] (--retailer ID | --retailers ID,ID) [--max-items N]
-  farmacias read_snapshot <run-id> [--offset N --limit N]
+  farmacias read_snapshot <run-id> [--offset N --limit N] [--fields name,currentPrice]
   farmacias export_snapshot <run-id> [--format json|csv|xlsx]
   farmacias stock <SKU> --retailer ID (--cep CEP | --lat LAT --lon LON) [--quantity N | --all] [--max-branches N] [--expand]
-  farmacias prices <nome, SKU ou GTIN> (--cep CEP | --lat LAT --lon LON) [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
+  farmacias prices <nome, SKU ou GTIN> [--cep CEP | --lat LAT --lon LON] [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
   Resultados em JSON. Os identificadores de loja estão em farmacias retailers.`;
 try {
   if (process.argv[2] === 'plan') {
@@ -35,7 +35,7 @@ async function runOther() {
   const { positionals: [operation, ...terms], values } = parseArgs({ args:coordinateArgs(process.argv.slice(2)), allowPositionals: true, options: {
     lat: { type: 'string' }, lon: { type: 'string' }, help: { type: 'boolean', short: 'h' }, retailer: { type: 'string', multiple:true }, retailers:{type:'string'}, brazil:{type:'boolean'}, cep: { type: 'string' },
     expand:{type:'boolean'}, all:{type:'boolean'}, 'max-branches':{type:'string'}, store:{type:'string'}, gtin: {type:'string'}, 'max-items':{type:'string'}, offset:{type:'string'}, format:{type:'string'},
-    page: { type: 'string' }, limit: { type: 'string' }, quantity: { type: 'string' },
+    page: { type: 'string' }, limit: { type: 'string' }, quantity: { type: 'string' }, fields: { type: 'string' },
     generics: { type: 'boolean' }, json: { type: 'boolean' },
   } });
   if (values.help || !operation) console.log(usage);
@@ -46,6 +46,7 @@ async function runOther() {
   else {
     if (values.format !== undefined) throw Error('--format é válido apenas para export_snapshot');
     const args = {};
+    if (values.fields !== undefined) args.fields = values.fields.split(',').map(field => field.trim());
     if (values.store !== undefined) args.store=values.store;
     if (values.gtin !== undefined) args.gtin=values.gtin;
     if (values['max-items'] !== undefined) args.maxItems=Number(values['max-items']);

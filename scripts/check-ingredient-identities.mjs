@@ -9,7 +9,7 @@ import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 
 const run = promisify(execFile);
 const retailers = ['drogasil','paguemenos','drogariasaopaulo'];
-const examples = [['escitlaopram','escitalopram'],['rosuvastatnia','rosuvastatina']];
+const examples = [['escitlaopram','escitalopram'],['rosuvastatnia','rosuvastatina'],['acetaminophen','paracetamol']];
 const path = file => fileURLToPath(new URL(file,import.meta.url));
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const client = new ReleaseCheckClient({name:'ingredient-identity-check',version:'1'});
@@ -31,8 +31,8 @@ try {
   await client.connect(transport);
   for (const retailer of retailers) {
     const bin = path('../node_modules/.bin/'+retailer);
-    for (const [misspelling,ingredient] of examples) {
-      await assert.rejects(run(process.execPath,[bin,'search',misspelling,'--json']), e =>
+    for (const [inputName,ingredient] of examples) {
+      await assert.rejects(run(process.execPath,[bin,'search',inputName,'--json']), e =>
         e.code === 3 && e.stderr.trim() === 'Você quis dizer '+ingredient+'?');
       const {stdout} = await run(process.execPath,[bin,'search',ingredient,'--json','--limit','4']);
       const data = JSON.parse(stdout);
@@ -43,8 +43,8 @@ try {
   for (let mask=1; mask<8; mask++) {
     const selected = retailers.filter((_,index)=>mask & (1<<index));
     const scope = selected.length === 1 ? {retailer:selected[0]} : {retailers:selected};
-    for (const [misspelling,ingredient] of examples) {
-      const pending = await call('pharmacy_search',{...scope,query:misspelling,limit:4});
+    for (const [inputName,ingredient] of examples) {
+      const pending = await call('pharmacy_search',{...scope,query:inputName,limit:4});
       assert.equal(pending.reply,'Você quis dizer '+ingredient+'?');
       assert.ok(pending.results.every(group=>group.products.length===0));
       const confirmed = await call('pharmacy_search',pending.confirmation.onYes);

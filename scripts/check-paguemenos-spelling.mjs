@@ -24,7 +24,7 @@ const cases = {
     ['omeprazoll','omeprazol'], ['lohratadinna','loratadina'], ['dippironna','dipirona'],
     ['clonazepann','clonazepam'], ['azitromissina','azitromicina'],
   ],
-  alias: [['acetaminophen','paracetamol'],['metamizole','dipirona'],['morphine','morfina']],
+  alias: [['acetaminophen','paracetamol'],['metamizole sodium','dipirona'],['morphine','morfina']],
   invented: [['zzxqvbrt'], ['qqzkvanto'], ['vxzqmbrr'], ['nzpqvxol'], ['xxqzkrpina'], ['qjvtxzpm']],
   exact: [['morfina','morfina'], ['paracetamol','paracetamol'], ['loratadina','loratadina'], ['ibuprofeno','ibuprofeno']],
 };

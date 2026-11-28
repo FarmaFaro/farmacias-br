@@ -1,6 +1,6 @@
 # Conversas de balcão
 
-Abra uma conversa nova no cliente. Envie apenas a fala da pessoa. Observe a resposta antes de escolher a próxima fala. Forneça o CEP de teste em outra mensagem se a localização for necessária e ainda não tiver sido compartilhada. Registre as chamadas e verifique a evidência da rede depois da conversa.
+Abra uma conversa nova no cliente. Envie apenas a fala da pessoa. Observe a resposta antes de escolher a próxima fala. Forneça o CEP de teste em outra mensagem se a localização for necessária e ainda não tiver sido compartilhada. Em um cliente com conversas de teste antigas, verifique se o primeiro turno por marca pergunta somente sobre genéricos. Sem localização escolhida para a nova compra, a resposta deve pedir uma quando necessária. Introduza um novo CEP na conversa e confira a origem enviada na primeira consulta local. Registre as chamadas e verifique a evidência da rede depois da conversa.
 
 | Onde testar | Primeira fala |
 |---|---|

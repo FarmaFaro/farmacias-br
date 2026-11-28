@@ -32,3 +32,14 @@ test('the published measurement reproduces the denominators and distinguishes wr
   assert.equal(summary.providers.jev.estimatedUSD,0.004554);
   assert.equal(summary.providers.openai.estimatedUSD,0.005454);
 });
+
+test('a missing intended name is a retrieval miss even if the chooser declines every candidate',()=>{
+  const file=name=>fileURLToPath(new URL('../benchmarks/names/'+name,import.meta.url));
+  const audit=version=>JSON.parse(execFileSync(process.execPath,[file('local-report.mjs'),file('additional-cases.json'),
+    file('replays/'+version+'-additional.json.gz')]));
+  const before=audit('0.5.44'), after=audit('0.5.45');
+  assert.equal(before.outcomes.wrongSuggestion,1);
+  assert.deepEqual(after.retrieval,{found:19,expected:20});
+  assert.deepEqual(after.outcomes,{correctSuggestion:19,appropriateClarification:6,missedSuggestion:1,wrongSuggestion:0});
+  assert.deepEqual(after.misses.map(row=>row.query),['kefaleksinna']);
+});

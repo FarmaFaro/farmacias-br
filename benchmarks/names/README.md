@@ -17,6 +17,35 @@ Em 28 de novembro de 2026, o Farmácias BR comparou seu resolvedor local com o O
 
 O [teste de seleção de apresentações](../../scripts/name-resolution/README.md) mede outra etapa. Com títulos reais das três redes, houve uma troca indevida de apresentação pelo Jev em 32 decisões. A seleção do nome e a verificação da apresentação precisam de testes próprios.
 
+## Nova medição do resolvedor local
+
+Em uma nova captura dos 66 cenários originais, as versões 0.5.44 e 0.5.45 recuperaram o nome esperado nas 36 buscas com identidade definida e candidatos vindos do catálogo. Na captura inicial foram 31 de 36. As versões novas também oferecem várias opções para “dexa”. Esses exemplos já eram conhecidos durante o desenvolvimento.
+
+Acrescentamos [26 consultas com rótulos fixados antes do teste](additional-cases.json), incluindo grafias novas e controles de ambiguidade. Vinte tinham um nome esperado. Nas seis restantes, esperávamos alternativas ou um pedido de esclarecimento.
+
+| Resultado nos mesmos 26 casos | 0.5.44 | 0.5.45 |
+|---|---:|---:|
+| Nome esperado presente na lista inicial | 17/20 | 19/20 |
+| Sugeriu o nome esperado | 17 | 19 |
+| Pediu esclarecimento nos seis controles | 6 | 6 |
+| Deixou de sugerir um nome esperado | 2 | 1 |
+| Sugeriu outro princípio ativo | 1 | 0 |
+
+A versão 0.5.44 sugeria citalopram para “escitlaopram”. O catálogo da Drogasil registrava oxalato de escitalopram, e o índice não associava a grafia simples àquele registro. A correção preserva os filtros independentes de escitalopram e citalopram e também encontra rosuvastatina cálcica para “rosuvastatnia”. Para “kefaleksinna”, com cefalexina como rótulo, o resolvedor continuou sem sugestão. As 26 consultas serviram para descobrir a falha e depois verificar a correção no mesmo conjunto. As medições externas da tabela anterior pertencem à rodada original.
+
+As capturas em `replays/` contêm as sugestões e suas fontes. Estes comandos conferem os totais sem consultar serviços externos.
+
+```sh
+node benchmarks/names/local-report.mjs benchmarks/names/additional-cases.json benchmarks/names/replays/0.5.45-additional.json.gz
+node benchmarks/names/local-report.mjs benchmarks/names/cases.json benchmarks/names/replays/0.5.45-original.json.gz
+```
+
+Uma nova captura usa o catálogo do dia e deve ter seu próprio nome de arquivo.
+
+```sh
+node benchmarks/names/capture.mjs --cases benchmarks/names/additional-cases.json --out /tmp/farmacias-nomes-novos.json
+```
+
 ## Como o teste foi feito
 
 - Fixamos 66 cenários com 55 consultas sintéticas distintas. Há nomes exatos, prefixos, traduções, transposições, erros fortes de grafia, nomes parecidos e inventados. Alguns termos reaparecem com outra lista para isolar o efeito da recuperação.

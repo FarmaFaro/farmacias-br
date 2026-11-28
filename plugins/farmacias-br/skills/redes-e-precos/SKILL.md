@@ -3,6 +3,8 @@ name: redes-e-precos
 description: Consulte apresentações, doses e receitas ou busque produtos, preços e estoque na Drogasil, Pague Menos e Drogaria São Paulo. Confirme nomes incompletos ou com erros de digitação.
 ---
 
+Quando a pessoa autorizar genéricos numa cesta, envie cada preferência em `plan_purchase`. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
+
 Quando houver `comparisonOptions`, mostre cada oferta pelo próprio nome, preço e retirada. Com a marca encontrada, mostre-a primeiro com a própria cotação. Com a marca ausente, registre essa pendência na cesta. Um genérico com a mesma apresentação pode ser cotado separadamente. A Anvisa orienta que ele não substitui diretamente um similar prescrito. Cite a orientação em `registeredPresentation.guidanceUrl`. Para filial fixa, respeite `pickupAtStore` de cada oferta.
 
 Quando a compra trouxer `catalogMisses`, identifique a apresentação pedida e a rede em que ela ficou sem correspondência confirmada. O estoque dessa apresentação ficou sem verificação. Se a pessoa pediu 30 mL, mantenha os 30 mL na resposta. Só pesquise ou cite o preço de outro volume se ela pedir. Continue com os demais itens e redes que tiveram resultados.

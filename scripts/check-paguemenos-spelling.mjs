@@ -2,7 +2,7 @@
 // should not enter the hosted service's Sentry counts.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const retailer = process.argv[2] ?? 'paguemenos';
@@ -28,7 +28,7 @@ const cases = {
   invented: [['zzxqvbrt'], ['qqzkvanto'], ['vxzqmbrr'], ['nzpqvxol'], ['xxqzkrpina'], ['qjvtxzpm']],
   exact: [['morfina','morfina'], ['paracetamol','paracetamol'], ['loratadina','loratadina'], ['ibuprofeno','ibuprofeno']],
 };
-const client = new Client({name:'retailer-spelling-check',version:'1'});
+const client = new ReleaseCheckClient({name:'retailer-spelling-check',version:'1'});
 const call = async (name, args) => {
   const result = await client.callTool({name, arguments:args});
   assert.ok(!result.isError, name+' failed');

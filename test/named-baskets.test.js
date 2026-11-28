@@ -53,6 +53,48 @@ test('confirmed zeros across two directories expand only the chain that has fart
   assert.equal(wider.coverage.canExpand,false);
 });
 
+test('an accepted expansion that fails in every eligible chain reports incomplete coverage',async()=>{
+  const args={retailers:chains,origin,items:[items[0]],expandSearch:true};
+  const plan=async(id,lines,opts)=>{
+    if (opts.expandSearch) throw new Error('unavailable');
+    return {status:'unfilled',coverage:{allZero:true,stockUnknown:false,checkedStores:3,radiusKm:2,canExpand:true}};
+  };
+  const result=await planSelectedBaskets(args,{plan});
+  assert.equal(result.expandedSearch.partial,true);
+  assert.equal(result.expandedSearch.checkedStores,null);
+  assert.deepEqual(result.expandedSearch.stores,[]);
+  assert.ok(result.results.every(group=>group.status==='source_failed'));
+  assert.equal(result.coverage.canExpand,false);
+});
+
+for(let mask=1;mask<8;mask++) {
+  const selection=chains.filter((_,i)=>mask&(1<<i));
+  test('expanded basket lists at most ten nearest stocked branches across '+selection.join(', '),async()=>{
+    const args={retailers:selection,origin,items:[items[0]]};
+    const sampleStores = id => Array.from({length:9},(_,i)=>({
+      id:String(i),name:id+' '+i,phone:'contato publicado',stocks:[{sku:'item',quantity:2}],
+      distanceKm:i*2+chains.indexOf(id)/3,
+    }));
+    const plan=async(id,lines,options)=>({
+      status:'unfilled',coverage:{allZero:true,stockUnknown:false,checkedStores:3,radiusKm:2,canExpand:!options.expandSearch},
+      ...(options.expandSearch && {expandedSearch:{radiusKm:25,checkedStores:11,partial:false,stores:sampleStores(id)}}),
+    });
+    const initial=await planSelectedBaskets(args,{plan});
+    assert.equal(initial.coverage.canExpand,true);
+    assert.equal(initial.expandedSearch,undefined);
+    const accepted=await planSelectedBaskets({...args,expandSearch:true},{plan});
+    assert.equal(accepted.coverage.canExpand,false);
+    const wider=accepted.expandedSearch;
+    assert.ok(wider,'accepted basket must return one combined list');
+    const ranked=selection.flatMap(id=>sampleStores(id).map(store=>({...store,retailerId:id})))
+      .sort((a,b)=>a.distanceKm-b.distanceKm).slice(0,10);
+    assert.deepEqual(wider.stores,ranked);
+    assert.equal(wider.checkedStores,11*selection.length);
+    assert.equal(wider.partial,false);
+    assert.match(wider.advice,/ligue/i);
+  });
+}
+
 for(let mask=1;mask<8;mask++) {
   const retailers=chains.filter((_,i)=>mask&(1<<i));
   test('a single named basket preserves the selected chains and each full order: '+retailers.join(', '),async()=>{
@@ -142,7 +184,7 @@ test('partner checkout at the fixed directory branch survives MCP compaction and
     stores:async () => [{id:'2',distanceKm:3},{id:'1',distanceKm:0.4,storeName:'Centro'}],
     local:async (row, place, quantity) => {
       assert.deepEqual(place,origin);
-      return {...row,localStatus:'available',requestedQuantity:quantity,methods:[{channel:'pickup-in-point',pickupPointId:point}]};
+      return {...row,localStatus:'available',requestedQuantity:quantity,methods:[{channel:'pickup-in-point',pickupPointId:point,...(id==='drogariasaopaulo' && {directoryBranchId:'2'})}]};
     },
   }]));
   const response=await planSelectedBaskets({origin,store:'nearest',retailers:groups.map(([id])=>id),
@@ -164,7 +206,7 @@ test('when a basket splits across chains, each pickup belongs to the nearest bra
     function quote(offer,quantity) {
       const n=offer.name===names[i] ? 1 : 2;
       return {...offer,localStatus:'available',requestedQuantity:quantity,methods:[
-        {channel:'pickup-in-point',pickupPointId:prefix(n),branch:'Filial '+n,distanceKm:n}]};
+        {channel:'pickup-in-point',pickupPointId:prefix(n),...(id==='drogariasaopaulo' && {directoryBranchId:String(n)}),branch:'Filial '+n,distanceKm:n}]};
     }
     const catalog = names.map((name,index)=>({sku:String(index+1),sellerId:'1',name,currentPrice:11+index}));
     return [id,{
@@ -185,14 +227,16 @@ test('when a basket splits across chains, each pickup belongs to the nearest bra
 });
 
 test('shared pickup addresses retain each offer and its individual fee', () => {
-  const base={localStatus:'available',requestedQuantity:1};
+  const base={localStatus:'available',requestedQuantity:1,manufacturer:'Medquímica'};
   const point={channel:'pickup-in-point',pickupPointId:'one',distanceKm:0.8,address:{street:'Centro'}};
-  const products=[{...base,sku:'1',closestQuotedPickup:point,methods:[{...point,feeBRL:2}]},
+  const products=[{...base,sku:'1',pickupVerification:{status:'incomplete',unknownPoints:1},closestQuotedPickup:point,methods:[{...point,feeBRL:2}]},
     {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]}];
   const row=compactPartnerAlternatives({planningScope:'one_pack_alternatives',products,tables:[{choices:products}]});
   assert.equal(row.pickupPoints.length,1);
   assert.equal(row.pickupPoints[0].distanceKm,0.8);
   const [first,second]=row.tables[0].choices;
+  assert.equal(first.manufacturer,'Medquímica');
+  assert.equal(first.pickupVerification.status,'incomplete');
   assert.equal(first.closestPickupPointId,'one'); assert.equal(second.closestPickupPointId,null);
   assert.equal(first.methods[0].feeBRL,2); assert.equal(second.methods[0].feeBRL,0);
   assert.equal(second.methods[1].channel,'delivery'); assert.equal(first.branchQuantity,null);

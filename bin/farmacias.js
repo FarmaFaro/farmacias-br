@@ -12,16 +12,16 @@ const usage = `Farmácias BR
   farmacias product <SKU> --retailer ID
   farmacias product --gtin EAN --retailer ID
   farmacias product <SKU> <SKU> --retailer ID
-  farmacias stores --retailer ID [--cep CEP | --lat LAT --lon LON] [--page N --limit N]
-  farmacias compare <nome ou SKU> --retailer ID [--generics] [--cep CEP | --lat LAT --lon LON] [--store nearest|ID | --expand]
-  farmacias baskets GTIN[:quantidade]... --retailers ID,ID --cep CEP
-  farmacias basket SKU[:quantidade[:vendedor]]... --retailer ID --cep CEP
-  farmacias info <nome ou SKU>... --retailer ID [--brazil]
-  farmacias snapshot <consulta>... (--retailer ID | --retailers ID,ID) [--max-items N]
+  farmacias stores (--retailer ID | --retailers ID,ID) [--cep CEP | --lat LAT --lon LON] [--page N --limit N]
+  farmacias compare <nome ou SKU> [--retailer ID | --retailers ID,ID] [--generics] [--cep CEP | --lat LAT --lon LON] [--store nearest|ID | --expand]
+  farmacias baskets GTIN[:quantidade]... --retailers ID,ID (--cep CEP | --lat LAT --lon LON)
+  farmacias basket SKU[:quantidade[:vendedor]]... --retailer ID (--cep CEP | --lat LAT --lon LON)
+  farmacias info <nome>... (--retailer ID | --retailers ID,ID) [--brazil] [--page N --limit N]
+  farmacias snapshot [consulta...] (--retailer ID | --retailers ID,ID) [--max-items N]
   farmacias read_snapshot <run-id> [--offset N --limit N]
   farmacias export_snapshot <run-id> [--format json|csv|xlsx]
   farmacias stock <SKU> --retailer ID (--cep CEP | --lat LAT --lon LON) [--quantity N | --all] [--max-branches N] [--expand]
-  farmacias prices <nome, SKU ou GTIN> --cep CEP [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
+  farmacias prices <nome, SKU ou GTIN> (--cep CEP | --lat LAT --lon LON) [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
   Resultados em JSON. Os identificadores de loja estão em farmacias retailers.`;
 try {
   if (process.argv[2] === 'plan') {
@@ -61,11 +61,11 @@ async function runOther() {
       return {sku,quantity:Number(quantity??1),sellerId};
     });
     else if (operation === 'read_snapshot') args.runId=terms.join(' ');
-    else if (['info','snapshot'].includes(operation)) args.queries=terms;
+    else if (operation === 'info' || (operation === 'snapshot' && terms.length)) args.queries=terms;
     else if (operation === 'product' && terms.length>1) args.skus=terms;
     else if (terms.length) args[['stock','product'].includes(operation) ? 'sku' : 'query'] = terms.join(' ');
     if (values.retailer?.length===1) args.retailer=values.retailer[0];
-    else if (values.retailer?.length && operation==='search' && !values.retailers) args.retailers=values.retailer;
+    else if (values.retailer?.length && ['search','info','stores','compare'].includes(operation) && !values.retailers) args.retailers=values.retailer;
     else if(values.retailer?.length) throw Error('Use --retailers for multiple target chains');
     if (values.retailers!==undefined) args.retailers=values.retailers.split(',').map(s=>s.trim());
     if (values.brazil) args.scope='brazil';

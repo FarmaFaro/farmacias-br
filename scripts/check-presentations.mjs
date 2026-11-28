@@ -1,11 +1,11 @@
 // These are repeatable catalog checks. They never request a user's location or stock.
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fileURLToPath } from 'node:url';
 import { createMonitoring } from '../src/monitoring.js';
 
 const monitor = createMonitoring(process.env.FARMACIAS_SENTRY_DSN);
-const client = new Client({ name: 'farmacias-presentation-check', version: '1' });
+const client = new ReleaseCheckClient({ name: 'farmacias-presentation-check', version: '1' });
 const cases = [
   ['release', 'Frontal 2 mg 30 comprimidos de liberação imediata', '88262', '28619'],
   ['release', 'Frontal 2 mg de liberação prolongada, com 30 comprimidos', '28619', '88262'],
@@ -27,7 +27,7 @@ try {
     if (!passed) process.exitCode = 1;
   }
 } catch {
-  monitor?.serviceExit();
+  monitor?.serviceExit(true);
   console.error('Presentation check could not complete');
   process.exitCode = 1;
 } finally {

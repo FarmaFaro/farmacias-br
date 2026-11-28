@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { validGtin } from 'paguemenos-cli/vtex';
 import { inventoryConfig, lookupBranchStock } from 'paguemenos-cli/branch-inventory';
-import { compareOffers } from 'paguemenos-cli/compare';
+import { compareSelection } from './presentation-comparisons.js';
 import {planSelectedBaskets, purchaseSchema} from './named-baskets.js';
 import { compareBaskets } from './baskets.js';
 import { retailerBasket, retailerComparison, catalogInfo, catalogType, requestsDrops } from 'drogasil-cli/retailer-workflows';
 import { alternativeNames } from 'drogasil-cli/medication-catalog';
-import { compareRetailPrices, getMedicationInfo, readSnapshot } from 'drogasil-cli';
+import { compareRetailPrices, readSnapshot } from 'drogasil-cli';
+import { snapshotQueriesSchema } from 'drogasil-cli/mcp-tools';
 import { providers } from './providers.js';
 import { nameChoices, choiceFollowup, clarifyLookup } from './name-choices.js';
 import { startSnapshots } from './snapshot-scopes.js';
@@ -20,8 +21,18 @@ const zipcode = z.string().trim().regex(/^\d{5}-?\d{3}$/).refine(value => !/^0+-
 const coordinates = z.strictObject({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) });
 const location = { zipcode: zipcode.optional(), coordinates: coordinates.optional() };
 const withLocation = shape => z.strictObject({ ...shape, ...location })
-  .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas');
+  .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas')
+  .refine(value => !(value.zipcode && value.coordinates), 'Informe apenas uma origem');
 const query = z.string().trim().min(1).max(150);
+const infoScope = z.enum(['catalog','brazil']);
+const infoQueries = z.array(query).min(1).max(10);
+const infoPage = z.number().int().min(1).max(100);
+const infoLimit = z.number().int().min(1).max(50);
+const resumeInfo = z.strictObject({
+  tool:z.enum(['pharmacy_info','get_medication_info']), queries:infoQueries,
+  index:z.number().int().nonnegative(), scope:infoScope.optional(),
+  page:infoPage.optional(), limit:infoLimit.optional(),
+}).refine(value => value.index < value.queries.length, 'Medicamento fora da lista');
 export const schemas = {
   plan: purchaseSchema,
   retailers: z.strictObject({}),
@@ -29,30 +40,39 @@ export const schemas = {
     limit: z.number().int().min(1).max(100).default(10) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers'),
   suggest: z.strictObject({ query, retailer: retailer.optional(), retailers: selection.optional(),
     declinedTerm: query.optional().describe('Previously proposed term the user declined. Return remaining suggestions.'),
+    resumeInfo:resumeInfo.optional().describe('Original factual request carried by confirmation.onNo. Pass it through when the proposed name was declined.'),
     listAll: z.boolean().optional().describe('Use only when the user explicitly requests a list of terms.'),
-    limit: z.number().int().min(1).max(50).default(7) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers'),
+    limit: z.number().int().min(1).max(50).default(7) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers')
+    .refine(({resumeInfo:r, declinedTerm, listAll, query, retailer, retailers}) =>
+      !r || (declinedTerm && !listAll && r.queries[r.index] === query && (retailer || retailers) &&
+        (r.tool === 'pharmacy_info' || (retailer === 'drogasil' && r.page == null && r.limit == null))),
+    'Use a continuação da pergunta original sobre medicamentos'),
   product: z.strictObject({ retailer, sku:sku.optional(), skus:z.array(sku).min(1).max(100).optional(),
     gtin:z.string().refine(validGtin, 'GTIN inválido').optional() }).refine(
     args => [args.sku,args.skus,args.gtin].filter(Boolean).length === 1, 'Informe SKU, SKUs ou GTIN'),
-  stores: z.strictObject({retailer, ...location,
-    page:z.number().int().positive().default(1), limit:z.number().int().min(1).max(100).default(20)}),
-  compare: z.strictObject({retailer:partner, query, includeGenerics:z.boolean(), store:z.union([z.literal('nearest'),sku]).optional(), expandSearch:z.boolean().optional(), ...location})
+  stores: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), ...location,
+    page:z.number().int().positive().default(1), limit:z.number().int().min(1).max(100).default(20)})
+    .refine(v => Boolean(v.retailer) !== Boolean(v.retailers),'Selecione a rede ou as redes')
+    .refine(v => !(v.zipcode && v.coordinates),'Informe apenas uma origem'),
+  compare: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), query, includeGenerics:z.boolean(), store:z.union([z.literal('nearest'),sku]).optional(), expandSearch:z.boolean().optional(), ...location})
+    .refine(v=>!v.retailer || !v.retailers || /^\d+$/.test(v.query), 'Para um nome, selecione retailer ou retailers')
+    .refine(v=>!v.store || v.store==='nearest' || (v.retailers?.length ?? (v.retailer ? 1 : retailerIds.length))===1, 'Selecione uma rede para uma filial específica')
     .refine(v=>!v.expandSearch || (!v.store && Boolean(v.zipcode || v.coordinates)), 'Ampliar exige localização e busca entre lojas')
     .refine(v=>!v.store || Boolean(v.zipcode || v.coordinates),'Informe a localização para escolher a filial')
     .refine(v=>!(v.zipcode && v.coordinates),'Informe apenas uma origem'),
-  basket: z.strictObject({retailer:partner, zipcode, items:z.array(z.strictObject({sku,
+  basket: withLocation({retailer:partner, items:z.array(z.strictObject({sku,
     sellerId:z.string().trim().min(1).max(100).optional(), quantity:z.number().int().min(1).max(1000).default(1)})).min(1).max(20)}),
-  baskets: z.strictObject({retailers:selection,zipcode,items:z.array(z.strictObject({gtin:z.string().refine(validGtin),quantity:z.number().int().min(1).max(1000).default(1),sellers:z.partialRecord(retailer,z.string()).optional()})).min(1).max(20)}),
-  info: z.strictObject({retailer, scope:z.enum(['catalog','brazil']).default('catalog'), queries:z.array(query).min(1).max(10),
-    page:z.number().int().min(1).max(100).default(1), limit:z.number().int().min(1).max(50).default(20)}),
+  baskets: withLocation({retailers:selection,items:z.array(z.strictObject({gtin:z.string().refine(validGtin),quantity:z.number().int().min(1).max(1000).default(1),sellers:z.partialRecord(retailer,z.string()).optional()})).min(1).max(20)}),
+  info: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), scope:infoScope.default('catalog'), queries:infoQueries,
+    page:infoPage.default(1), limit:infoLimit.default(20)})
+    .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione a rede ou as redes para a consulta'),
   snapshot: z.strictObject({retailer:retailer.optional(), retailers:z.array(retailer).min(1).max(3)
     .refine(ids => new Set(ids).size === ids.length, 'Rede repetida').optional(),
-    queries:z.array(query).min(1).max(10), maxItems:z.number().int().min(1).max(1000).default(20)})
+    queries:snapshotQueriesSchema(z), maxItems:z.number().int().min(1).max(1000).default(20)})
     .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione as redes para a coleta'),
   read_snapshot: z.strictObject({runId:z.string().uuid(), offset:z.number().int().min(0).default(0), limit:z.number().int().min(1).max(1000).default(20)}),
   stock: withLocation({ retailer, sku, quantity: z.number().int().min(1).max(1000).optional(),
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
-    .refine(v=>!(v.zipcode && v.coordinates),'Informe apenas uma origem')
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
   prices: withLocation({ query, retailer: retailer.optional().describe('Retailer owning the numeric SKU in query'),
@@ -196,18 +216,19 @@ export async function getStock(args, sources = providers) {
   }
   if (!rows.length) return { retailerId: retailer, evidence, status: 'unknown_sku', offers: [] };
   const offers = [];
-  let failures = 0;
   for (const row of rows) {
     try { offers.push(summary(await source.local(row, coordinates ?? zipcode, quantity, {includeAll,expandSearch,maxBranches}), retailer)); }
-    catch { failures++; offers.push({ ...summary(row, retailer), localStatus: 'lookup_failed' }); }
+    catch { offers.push({ ...summary(row, retailer), localStatus: 'lookup_failed' }); }
   }
   let config;
   let branchInventory;
+  const failures = offers.filter(row => row.localStatus === 'lookup_failed').length;
+  const incomplete = offers.some(row => row.pickupVerification && row.pickupVerification.status !== 'verified');
   try { config = inventoryConfig(retailer); }
   catch { branchInventory = {status:'source_failed', evidence:'branch_inventory_configuration_failed', stores:[]}; }
   const physicalRequested = includeAll || expandSearch || maxBranches != null;
   if (config) {
-    const canCheckWider = !failures && !offers.some(row => row.methods?.some(m =>
+    const canCheckWider = !failures && !incomplete && !offers.some(row => row.methods?.some(m =>
       row.localStatus === 'available' && m.channel === 'pickup-in-point' && m.pickupPointId));
     try {
       branchInventory = await lookupBranchStock(retailer, source, coordinates ?? zipcode, sku, config,
@@ -219,12 +240,11 @@ export async function getStock(args, sources = providers) {
   } else if (!branchInventory && physicalRequested && retailer !== 'drogasil') {
     branchInventory = {status:'unknown', evidence:'no_branch_inventory_source', stores:[]};
   }
-  return { retailerId: retailer, evidence, status: failures === rows.length ? 'source_failed' : failures ? 'partial' : 'checked', offers, ...(branchInventory && {branchInventory}) };
+  return { retailerId: retailer, evidence, status: failures === rows.length ? 'source_failed' : failures || incomplete ? 'partial' : 'checked', offers, ...(branchInventory && {branchInventory}) };
 }
 
 export async function comparePrices(args, { compare = compareRetailPrices, sources = providers } = {}) {
-  const { query, zipcode, retailer, retailers = retailerIds, includeGenerics } = schemas.prices.parse(args);
-  if (!zipcode) return { status: 'requires_cep', reason: 'Os serviços de entrega e retirada verificam o CEP.' };
+  const { query, zipcode, coordinates, retailer, retailers = retailerIds, includeGenerics } = schemas.prices.parse(args);
   let reference = query;
   if (retailer) {
     const product = await getProduct({ retailer, sku: query }, sources);
@@ -236,7 +256,7 @@ export async function comparePrices(args, { compare = compareRetailPrices, sourc
   const named = !retailer && !/^\d+$/.test(query);
   let result;
   try {
-    result = await compare(reference, { zipcode, retailers: retailers.filter(id=>id!=='drogasil').map(id=>sources[id]), includeDrogasil:retailers.includes('drogasil'), includeGenerics });
+    result = await compare(reference, { zipcode, coordinates, retailers: retailers.filter(id=>id!=='drogasil').map(id=>sources[id]), includeDrogasil:retailers.includes('drogasil'), includeGenerics });
   } catch (error) {
     if (!named) throw error;
     result = { status: 'source_failed', issues: [{ retailer: 'Drogasil', status: 'reference_lookup_failed' }] };
@@ -253,24 +273,92 @@ export async function comparePrices(args, { compare = compareRetailPrices, sourc
 
 export async function medicationInfo(args, sources = providers) {
   const input = schemas.info.parse(args);
-  if (input.retailer === 'drogasil') {
-    const data = await getMedicationInfo(input.queries,{scope:input.scope});
-    return {...data, retailerId:input.retailer, page:input.page, limitPerQuery:input.limit,
-      results:data.results.map(row => ({...row, products:/^\d+$/.test(row.query) ? row.products :
-        row.products.slice((input.page-1)*input.limit,input.page*input.limit)}))};
+  const national = new Map();
+  function nationalInfo([term], options) {
+    if (!national.has(term)) national.set(term, sources.drogasil.info([term], options));
+    return national.get(term);
   }
-  return catalogInfo(input,sources[input.retailer]);
+  if (!input.retailers) return retailerInfo(input, sources[input.retailer], nationalInfo);
+  if (input.retailers.length > 1 && input.queries.some(term => /^\d+$/.test(term))) {
+    return {status:'requires_retailer', retailers:input.retailers,
+      question:'De qual farmácia é o produto que você indicou pelo código? Também posso procurar pelo nome nas redes escolhidas.'};
+  }
+
+  const results = await Promise.all(input.retailers.map(async retailer => {
+    const group = await retailerInfo({...input, retailer}, sources[retailer], nationalInfo);
+    const failed = group.results.filter(row => row.status === 'source_failed').length;
+    const partial = group.results.some(row => row.status === 'partial' || row.nationalStatus === 'source_failed' || row.brazil?.lookupFailed);
+    const status = failed === group.results.length ? 'source_failed' : failed || partial ? 'partial' : 'checked';
+    return {...group, status};
+  }));
+  const failed = results.filter(group => group.status === 'source_failed').length;
+  const status = failed === results.length ? 'source_failed' :
+    results.some(group => group.status !== 'checked') ? 'partial' : 'checked';
+  return {retailers:input.retailers, status, results};
 }
+
+async function retailerInfo(input, source, nationalInfo) {
+  if (input.retailer !== 'drogasil') return catalogInfo(input, source, nationalInfo);
+  const results = [];
+  for (const query of input.queries) {
+    try {
+      const data = input.scope === 'brazil' ? await nationalInfo([query], {scope:input.scope}) :
+        await source.info([query], {scope:input.scope});
+      const row = data.results[0];
+      const products = /^\d+$/.test(query) ? row.products :
+        row.products.slice((input.page-1)*input.limit, input.page*input.limit);
+      results.push({...row, products});
+    } catch {
+      results.push({query, status:'source_failed', products:[]});
+    }
+  }
+  return {scope:input.scope, retailerId:input.retailer, page:input.page, limitPerQuery:input.limit, results};
+}
+const locatorPages = {
+  paguemenos:'https://www.paguemenos.com.br/nossas-lojas',
+  drogariasaopaulo:'https://www.drogariasaopaulo.com.br/institucional/nossas-lojas',
+};
+
+export async function storeDirectories(args, sources = providers) {
+  const {retailer, retailers, page, limit, zipcode, coordinates} = schemas.stores.parse(args);
+  async function directory(id) {
+    const provider = sources[id];
+    let result;
+    if (id === 'drogasil') {
+      result = await provider.directory(coordinates ?? (zipcode ? {zipcode} : undefined));
+    } else if (!coordinates && !zipcode && provider.nationalDirectory) {
+      result = await provider.nationalDirectory();
+    } else {
+      const scope = provider.nationalDirectory ? 'near_origin' : provider.directoryScope;
+      const origin = coordinates ?? zipcode;
+      if (scope === 'near_origin' && !origin) {
+        return {retailerId:id,status:'requires_origin',scope,source:locatorPages[id],page,total:null,stores:[]};
+      }
+      const stores = await provider.stores(origin);
+      result = {status:'checked', scope, stores, source:locatorPages[id],
+        order:origin ? (id === 'paguemenos' ? 'locator_distance' : 'straight_line_distance') : 'directory'};
+    }
+    return {...result, retailerId:id, page, total:result.status === 'checked' ? result.stores.length : null,
+      stores:result.stores.slice((page-1)*limit, page*limit)};
+  }
+  if (retailer) return directory(retailer);
+  const results = await Promise.all(retailers.map(async id => {
+    try { return await directory(id); }
+    catch { return {retailerId:id,status:'source_failed',page,total:null,stores:[]}; }
+  }));
+  const states = new Set(results.map(group => group.status));
+  return {retailers, page, limitPerRetailer:limit, status:states.size === 1 ? results[0].status : 'partial', results};
+}
+
+export function comparePresentations(input, dependencies) {
+  return compareSelection(schemas.compare.parse(input), dependencies);
+}
+
 export const operations = { plan: planSelectedBaskets, retailers: listRetailers, search: searchCatalog, suggest: suggestTerms, product: getProduct,
   stock: getStock, prices: comparePrices, info: medicationInfo,
   baskets: args => compareBaskets(args,providers),
-  stores: async ({retailer,page,limit,zipcode,coordinates}) => {
-    const source = providers[retailer];
-    if (source.directoryScope === 'near_origin' && !zipcode && !coordinates) return {retailerId:retailer,status:'requires_origin',stores:[]};
-    const all = retailer === 'drogasil' ? await source.stores() : await source.stores(coordinates??zipcode);
-    return {retailerId:retailer, scope:source.directoryScope??'national', total:all.length, page, stores:all.slice((page-1)*limit,page*limit)};
-  },
-  compare: args => compareOffers(args, providers[args.retailer]),
+  stores: storeDirectories,
+  compare: comparePresentations,
   basket: args => retailerBasket(args, providers[args.retailer]),
   snapshot: args => startSnapshots(args,providers),
   read_snapshot: ({runId,...page}) => readSnapshot(runId,page) };
@@ -278,7 +366,7 @@ export async function request(operation, input) {
   if (!Object.hasOwn(operations, operation)) throw new TypeError('Operação desconhecida');
   const args = schemas[operation].parse(input);
   if (['prices','compare','info'].includes(operation)) {
-    const scope = operation === 'prices' ? {retailers:args.retailers ?? retailerIds} : {retailer:args.retailer};
+    const scope = operation === 'prices' || args.retailers || (operation === 'compare' && !args.retailer) ? {retailers:args.retailers ?? retailerIds} : {retailer:args.retailer};
     const pending = await clarifyLookup('pharmacy_' + operation, args, scope);
     if (pending) return pending;
   }

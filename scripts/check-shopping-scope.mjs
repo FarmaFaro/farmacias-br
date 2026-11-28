@@ -3,19 +3,24 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const origins = process.argv.slice(2);
 if (origins.length !== 2 || origins.some(value => !/^\d{5}-?\d{3}$/.test(value))) throw Error('Supply two test CEPs.');
 const retailers = ['drogasil','paguemenos','drogariasaopaulo'];
-const client = new Client({name:'shopping-scope-check',version:'1'});
+const client = new ReleaseCheckClient({name:'shopping-scope-check',version:'1'});
 const binary = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const execute = promisify(execFile);
 const cases = [
   {query:'ibuprofeno 600 mg 20 comprimidos', scope:{}, flags:[], expected:retailers},
   {query:'paracetamol 750 mg 20 comprimidos', scope:{retailer:'drogasil'}, flags:['--retailer','drogasil'], expected:['drogasil']},
   {query:'paracetamol 750 mg 20 comprimidos', scope:{retailers:retailers.slice(1)}, flags:['--retailers',retailers.slice(1).join(',')], expected:retailers.slice(1)},
+  ...retailers.slice(1).flatMap(retailer => [
+    {query:'ibuprofeno 600 mg 20 comprimidos',scope:{retailer},flags:['--retailer',retailer],expected:[retailer]},
+    {query:'ibuprofeno 600 mg 20 comprimidos',scope:{retailers:['drogasil',retailer]},
+      flags:['--retailers','drogasil,'+retailer],expected:['drogasil',retailer]},
+  ]),
 ];
 
 function verify(data, expected, singleton, surface) {
@@ -34,7 +39,10 @@ function verify(data, expected, singleton, surface) {
       assert.ok(row.tables[0].choices.length);
       assert.ok(row.tables[0].choices.every(p=>p.branchQuantity===null));
       for (const product of row.tables[0].choices) for (const method of product.methods) {
-        if (method.pickupPointId) assert.ok(row.pickupPoints.some(p=>p.pickupPointId===method.pickupPointId));
+        if (method.pickupPointId) {
+          const point = row.pickupPoints?.find(p=>p.pickupPointId===method.pickupPointId) ?? (singleton && method);
+          assert.ok(point?.address || point?.branch, 'Missing pickup point identity for '+row.retailerId);
+        }
       }
     }
   }

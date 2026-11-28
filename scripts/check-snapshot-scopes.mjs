@@ -8,11 +8,12 @@ import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const hosts = {drogasil:'www.drogasil.com.br', paguemenos:'www.paguemenos.com.br', drogariasaopaulo:'www.drogariasaopaulo.com.br'};
-const query = process.argv[2] ?? 'shampoo';
+const query = process.argv[2];
+const terms = query === undefined ? [] : [query];
 const dir = await mkdtemp(join(tmpdir(),'farmacias-snapshots-'));
 const env = {DROGASIL_SNAPSHOT_DB:join(dir,'runs.sqlite'), FARMACIAS_SENTRY_DSN:''};
 const run = promisify(execFile);
@@ -21,7 +22,7 @@ async function cli(name,...args) {
   const {stdout} = await run(process.execPath,[entry('farmacias'),name,...args],{env:{...process.env,...env},timeout:120000});
   return JSON.parse(stdout);
 }
-const client = new Client({name:'snapshot-check',version:'1'});
+const client = new ReleaseCheckClient({name:'snapshot-check',version:'1'});
 async function mcp(name,args) {
   const reply = await client.callTool({name:'pharmacy_'+name,arguments:args});
   assert.ok(!reply.isError,name);
@@ -29,7 +30,7 @@ async function mcp(name,args) {
 }
 
 function verifyRow(row, retailer) {
-  assert.equal(row.searchQuery,query);
+  assert.equal(row.searchQuery,query ?? 'paracetamol');
   assert.equal(new URL(row.productUrl).hostname,hosts[retailer]);
   assert.equal(new URL(row.sourceUrl).hostname,hosts[retailer]);
   assert.ok(Number.isFinite(Date.parse(row.scrapedAt)));
@@ -53,8 +54,8 @@ try {
       const retailers = Object.keys(hosts).filter((_,i)=>mask & (1<<i));
       try {
         const {runs} = surface === 'cli'
-          ? await cli('snapshot',query,'--retailers',retailers.join(','),'--max-items','1')
-          : await mcp('snapshot',{queries:[query],retailers,maxItems:1});
+          ? await cli('snapshot',...terms,'--retailers',retailers.join(','),'--max-items','1')
+          : await mcp('snapshot',{...(terms.length && {queries:terms}),retailers,maxItems:1});
         assert.deepEqual(runs.map(r=>r.retailerId),retailers);
         assert.equal(new Set(runs.map(r=>r.runId)).size,runs.length);
         for (const {runId,retailerId} of runs) {

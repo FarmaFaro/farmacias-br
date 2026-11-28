@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {createRetailer} from 'paguemenos-cli/vtex';
 import {providers} from '../src/providers.js';
 
 const ceps=process.argv.slice(2);
@@ -13,7 +14,7 @@ assert.ok(ceps.length === 2 && ceps.every(s=>/^\d{5}-?\d{3}$/.test(s)), 'Informe
 const query='paracetamol Prati 750 mg 20 comprimidos';
 const presentation='7899547543766';
 const run=promisify(execFile);
-const client=new Client({name:'check-fixed-branch-pickup',version:'1'});
+const client=new ReleaseCheckClient({name:'check-fixed-branch-pickup',version:'1'});
 const endpoint=process.env.FARMACIAS_TEST_MCP_URL;
 const path = file => fileURLToPath(new URL(file,import.meta.url));
 async function cli(bin,args) {
@@ -36,12 +37,14 @@ try {
     const [directory,offers]=await Promise.all([source.stores(cep),source.byGtin(presentation)]);
     const [branch]=directory.filter(s=>Number.isFinite(s.distanceKm)).sort((a,b)=>a.distanceKm-b.distanceKm || a.id.localeCompare(b.id));
     assert.ok(branch && offers.length);
+    const checkout = createRetailer({name:source.name,site:source.site});
     const direct=new Map();
     for(const offer of offers) {
-      const quote=await source.local(offer,cep,1);
-      const pattern=retailer==='paguemenos' ? new RegExp('^paguemenos0*'+branch.id+'_','i') :
-        new RegExp('^(?:drogariasaopaulo|drogariasp).*_'+branch.id+'$','i');
-      const points=quote.methods.filter(m=>m.channel==='pickup-in-point' && pattern.test(m.pickupPointId));
+      const quote=await checkout.local(offer,cep,1);
+      if (retailer==='drogariasaopaulo') assert.ok(branch.checkoutPointId, 'A filial precisa publicar sua conta e código');
+      const isBranch = id => retailer==='drogariasaopaulo' ? id===branch.checkoutPointId :
+        new RegExp('^paguemenos0*'+branch.id+'_','i').test(id);
+      const points=quote.methods.filter(m=>m.channel==='pickup-in-point' && isBranch(m.pickupPointId));
       direct.set(offer.sku+':'+offer.sellerId,points.map(p=>p.pickupPointId));
     }
     const bin=fileURLToPath(new URL('cli.js',import.meta.resolve(retailer+'-cli')));

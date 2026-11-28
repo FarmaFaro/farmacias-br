@@ -53,7 +53,7 @@ test('only jointly quoted items and identical pickup IDs yield a complete basket
   const args={retailer:'paguemenos',zipcode:'01001000',items:[{sku:'1',quantity:2},{sku:'2',quantity:1}]};
   const product=async sku=>[{sku,sellerId:'A',name:'Product'}];
   const method=id=>({channel:'pickup-in-point',pickupPointId:id,branch:'branch '+id});
-  const lines=ids=>ids.map((id,i)=>({sku:String(i+1),name:'Product',localStatus:'available',currentPrice:1.25,
+  const lines=ids=>ids.map((id,i)=>({sku:String(i+1),sellerId:'A',name:'Product',localStatus:'available',currentPrice:1.25,
     requestedQuantity:i===0?2:1,methods:[method(id),method('shared')]}));
   const complete=await retailerBasket(args,{product,basket:async selected=>{assert.equal(selected.length,2);return lines(['1','2']);}});
   assert.equal(complete.status,'fulfillable'); assert.deepEqual(complete.commonPickupPoints.map(p=>p.id),['shared']);
@@ -113,4 +113,27 @@ test('snapshot starts only the selected chains and keeps successful run identifi
     assert.equal(schemas.snapshot.safeParse({...selection,queries:['shampoo']}).success,false);
   }
   assert.deepEqual(await startSnapshots({retailer:ids[0],queries:['shampoo']},sources,async()=>({runId:'one'})),{runId:'one'});
+});
+
+test('an explicit collection defaults to paracetamol for each selected retailer', async () => {
+  const {startSnapshots} = await import('../src/snapshot-scopes.js');
+  const retailers = ['drogasil', 'paguemenos', 'drogariasaopaulo'];
+  const sources = Object.fromEntries(retailers.map(id => [id, {id}]));
+  for (let mask = 1; mask < 8; mask++) {
+    const selected = retailers.filter((_, i) => mask & (1 << i));
+    const scope = selected.length === 1 ? {retailer:selected[0]} : {retailers:selected};
+    const args = schemas.snapshot.parse(scope);
+    const calls = [];
+    await startSnapshots(args, sources, async (input, source) => {
+      calls.push(source.id);
+      assert.deepEqual(input, {retailer:source.id, queries:['paracetamol'], maxItems:20});
+      return {runId:source.id};
+    });
+    assert.deepEqual(calls, selected);
+  }
+  for (const queries of [[], [''], [' '], null]) {
+    assert.equal(schemas.snapshot.safeParse({retailer:'drogasil', queries}).success, false);
+  }
+  assert.equal(schemas.snapshot.safeParse({}).success, false);
+  assert.equal(schemas.info.safeParse({retailer:'drogasil'}).success, false);
 });

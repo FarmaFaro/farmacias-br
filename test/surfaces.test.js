@@ -143,7 +143,20 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
       for (const name of ['plan_purchase','find_nearby_stock','get_medication_info','compare_products','collect_catalog_snapshot','pharmacy_retailers','pharmacy_prices','pharmacy_search','pharmacy_suggest','pharmacy_stock','pharmacy_product','pharmacy_basket','pharmacy_compare','pharmacy_info','pharmacy_stores','pharmacy_snapshot','pharmacy_read_snapshot']) {
         assert.ok(tools.some(tool=>tool.name===name),name);
       }
+      for (const name of ['pharmacy_prices','compare_pharmacy_prices','pharmacy_basket','pharmacy_baskets']) {
+        const {inputSchema} = tools.find(tool => tool.name === name);
+        assert.ok(inputSchema.properties.coordinates && inputSchema.properties.zipcode, name);
+        assert.ok(!inputSchema.required?.includes('zipcode'), name);
+      }
       assert.equal(tools.find(t=>t.name==='pharmacy_snapshot').annotations.readOnlyHint,false);
+      for (const name of ['pharmacy_snapshot','collect_catalog_snapshot']) {
+        const {inputSchema} = tools.find(tool => tool.name === name);
+        assert.deepEqual(inputSchema.properties.queries.default, ['paracetamol']);
+        assert.equal(inputSchema.required?.includes('queries') ?? false, false);
+        const invalid = await client.callTool({name, arguments:name === 'pharmacy_snapshot' ?
+          {retailer:'drogasil',queries:[]} : {queries:[]}});
+        assert.ok(invalid.isError);
+      }
       assert.equal(tools.find(t=>t.name==='pharmacy_basket').annotations.readOnlyHint,true);
       assert.deepEqual((await client.callTool({name:'pharmacy_retailers',arguments:{}})).structuredContent.retailers,listRetailers());
       assert.ok(tools.find(t=>t.name==='plan_purchase').inputSchema.properties.retailer);
@@ -166,7 +179,7 @@ test('a completed fixed-store checkout directs the client to answer without wide
   assert.equal(toolReply('plan_purchase',{},value).structuredContent.nextAction,undefined);
 });
 
-test('coordinate-only origins reach the point-capable retailer and request a CEP for delivery quotes', async () => {
+test('coordinate-only origins reach stock at every retailer', async () => {
   const coordinates={latitude:-23.5,longitude:-46.6};
   const row={sku:'42',name:'Example'};
   const sources={drogasil:{product:async()=>[row],local:async(arg,origin)=>{assert.deepEqual(origin,coordinates);return arg}}};
@@ -174,7 +187,7 @@ test('coordinate-only origins reach the point-capable retailer and request a CEP
   for(const retailer of ['paguemenos','drogariasaopaulo']) {
     assert.equal((await getStock({retailer,sku:'42',coordinates},{[retailer]:sources.drogasil})).status,'checked');
   }
-  assert.equal((await request('prices',{query:'42',coordinates})).status,'requires_cep');
+
 });
 
 test('an independent name search can resolve a missing primary reference without selecting a near match', async () => {
@@ -249,6 +262,46 @@ test('directory outage, unknown item and insufficient local evidence have separa
   }
 });
 
+test('reference-only choices survive a fixed-store lookup and a partial cross-chain basket', () => {
+  const names = ['Exemplo 1 mg 30 comprimidos','Exemplo 2 mg 30 comprimidos'];
+  const table = {query:'Exemplo',status:'choose_reference',referenceCatalog:'drogasil',presentationChoices:names,choices:[],verifiedChoices:[]};
+  const fixed = {retailerId:'paguemenos',fixedStore:{status:'identified',branch:{name:'Filial do Centro'}},tables:[table]};
+  const scoped = shoppingReply(toolReply('plan_purchase',{store:'nearest'},fixed));
+  assert.equal(scoped.structuredContent.nextAction,'clarify_presentation');
+  assert.equal(scoped.structuredContent.storeScope,'fixed_branch');
+  assert.equal(scoped.structuredContent.fixedStoreGuidance,undefined);
+  for (const name of names) assert.ok(scoped.content[0].text.includes(name));
+  assert.deepEqual(scoped.structuredContent.tables[0].choices,[]);
+  const pickup = {objective:'both',stopCount:1,totalBRL:8,stops:[{retailerId:'drogariasaopaulo',name:'Filial da Estação',
+    pickups:[{name:'Outro medicamento',packs:1,unitPriceBRL:8,evidence:'quoted_pickup'}]}]};
+  for (const complete of [false,true]) {
+    const trip = complete ? {status:'complete',plans:[pickup]} : {status:'no_complete_plan_verified',plans:[],
+      partialBasket:{filledCount:1,requestedCount:2,plans:[pickup],unfilled:[]}};
+    const input = {results:[{retailerId:'paguemenos',tables:[table]},{retailerId:'drogariasaopaulo',tables:[{status:'matches'}]}],
+      checkedRetailers:['paguemenos','drogariasaopaulo'],scope:'whole_basket_per_retailer',crossRetailerPlans:trip};
+    const reply = shoppingReply(toolReply('plan_purchase',{},input));
+    assert.equal(reply.structuredContent.nextAction,complete ? 'answer_with_plan' : 'clarify_presentation');
+    assert.equal(reply.structuredContent.crossRetailerPlans,trip);
+    assert.match(reply.content[0].text,/Filial da Estação/);
+    assert.match(reply.content[0].text,/Outro medicamento/);
+    assert.match(reply.content[0].text,/catálogo de referência da Drogasil/);
+    assert.deepEqual(JSON.parse(reply.content[1].text),reply.structuredContent);
+  }
+});
+
+test('a missing equivalent after the shopper chooses a pack explains why stock is unknown', () => {
+  const table = {query:'Exemplo 2 mg 30 comprimidos',status:'no_match',requestedBrand:{name:'Exemplo',status:'no_exact_catalog_match'},choices:[]};
+  const plan = {retailerId:'paguemenos',tables:[table]};
+  for (const outcome of [plan,{retailerId:'paguemenos',...table}]) {
+    const reply = shoppingReply(toolReply('compare',{},outcome));
+    assert.match(reply.structuredContent.equivalenceGuidance,/Pague Menos.*Exemplo.*genérico com a mesma apresentação/);
+    assert.match(reply.content[0].text,/estoque ficou sem confirmação/);
+    assert.equal(reply.structuredContent.nextAction,undefined);
+  }
+  const failed = shoppingReply(toolReply('plan_purchase',{}, {...plan,tables:[{...table,status:'partial'}]}));
+  assert.equal(failed.structuredContent.equivalenceGuidance,undefined);
+});
+
 test('a broad counter question asks for one missing detail while preserving all catalog choices', () => {
   const names = ['Exemplo 750 mg 10 comprimidos', 'Exemplo 750 mg 20 comprimidos'];
   for (const table of [
@@ -299,4 +352,23 @@ test('a pickup offer leaves reservation and readiness unconfirmed, including at 
     const response = toolReply(name, {}, { results: [] });
     assert.equal(response.structuredContent.orderEvidence, undefined);
   }
+});
+
+test('a single verified pack gets one nearest pickup in the default answer, retaining other branches for explicit requests', () => {
+  const point={channel:'pickup-in-point',pickupPointId:'a',branch:'Loja A',distanceKm:0.45,address:{street:'Rua Azul',number:'1'}};
+  const far={...point,pickupPointId:'b',branch:'Loja B',distanceKm:2};
+  const product={name:'Paracetamol 750 mg 10 comprimidos',type:'Genérico',manufacturer:'Medquímica',
+    currentPrice:12.49,localStatus:'available',requestedQuantity:1,branchQuantity:null,
+    closestQuotedPickup:point,methods:[far,point]};
+  const data={planningScope:'one_pack_alternatives',products:[product]};
+  const render = data => shoppingReply({structuredContent:data,content:[]}).structuredContent;
+  const reply=render(data);
+  assert.match(reply.suggestedPickupReply,/uma caixa.*Medquímica.*Loja A.*Rua Azul, 1.*0,45 km/);
+  assert.doesNotMatch(reply.suggestedPickupReply,/Loja B/);
+  assert.equal(reply.products[0].methods.length,2);
+  for (const extra of [{localStatus:'unverified'},{closestQuotedPickup:null},{branchQuantity:4}]) {
+    assert.equal(render({...data,products:[{...product,...extra}]}).suggestedPickupReply,undefined);
+  }
+  assert.equal(render({...data,storeScope:'fixed_branch'}).suggestedPickupReply,undefined);
+  assert.equal(render({...data,quoteStatus:'partial'}).suggestedPickupReply,undefined);
 });

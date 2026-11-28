@@ -4,14 +4,15 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const origins = process.argv.slice(2);
 assert.ok(origins.length === 2 && origins.every(o => /^\d{5}-?\d{3}$/.test(o)),
   'Usage: node scripts/check-retailer-workflows.mjs CEP1 CEP2');
 const directory = await mkdtemp(join(tmpdir(), 'farmacias-audit-'));
-const client = new Client({name:'retailer-workflows',version:'1'});
+const client = new ReleaseCheckClient({name:'retailer-workflows',version:'1'});
 const passed = [], failed = [];
 async function call(name,args) {
   const response = await client.callTool({name:'pharmacy_'+name,arguments:args}, undefined, {timeout:180000});
@@ -32,9 +33,11 @@ const genericAnchor={paguemenos:'22773',drogariasaopaulo:'3530'};
 const branded = {paguemenos:'3179',drogariasaopaulo:'19119'};
 const sample = {paguemenos:'1633706', drogariasaopaulo:'883646'};
 try {
-  await client.connect(new StdioClientTransport({command:process.execPath,
-    args:[fileURLToPath(new URL('../bin/server.js',import.meta.url))],
-    env:{FARMACIAS_SENTRY_DSN:'',DROGASIL_SNAPSHOT_DB:join(directory,'runs.sqlite3')}}));
+  const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
+  const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
+    new StdioClientTransport({command:process.execPath, args:[fileURLToPath(new URL('../bin/server.js',import.meta.url))],
+      env:{FARMACIAS_SENTRY_DSN:'',DROGASIL_SNAPSHOT_DB:join(directory,'runs.sqlite3')}});
+  await client.connect(transport);
   const registry = (await call('retailers',{})).retailers;
   assert.deepEqual(registry.map(r=>r.id),['drogasil','paguemenos','drogariasaopaulo']);
   for (const [retailer,sku] of Object.entries(sample)) {
@@ -50,13 +53,40 @@ try {
       }
       assert.notEqual(...pages);
     });
-    await check(retailer,'suggestions and rejection',async()=>{
-      const first=await call('suggest',{...args,query:'lorata'});
-      assert.equal(first.confirmation?.question,'Você quis dizer loratadina?');
-      const rest=await call('suggest',first.confirmation.onNo);
+    await check(retailer,'ambiguous prefix and explicit name selection',async()=>{
+      const prefix = await call('suggest',{...args,query:'lorata'});
+      assert.equal(prefix.interaction,'awaiting_name_choice');
+      assert.equal(prefix.confirmation,undefined);
+      const options = prefix.nameChoice.options;
+      for (const term of ['loratadina','loratamed']) {
+        const option = options.find(choice => choice.term === term);
+        assert.ok(option,'Expected documented option '+term);
+        assert.equal(option.onSelect.retailer,retailer);
+        const selected = await call('search',option.onSelect);
+        assert.deepEqual(selected.results.map(group=>group.retailerId),[retailer]);
+        const products = selected.results[0].products;
+        assert.ok(products.length,term+' missing from the selected catalog');
+        for (const product of products) {
+          if (term === 'loratamed') assert.match(product.name,/\bloratamed\b/i);
+          else assert.ok(product.activeIngredients?.some(s=>/\bloratadina\b/i.test(s)),product.name);
+        }
+      }
+      return options.map(o=>o.term);
+    });
+    await check(retailer,'single correction, confirmation and rejection',async()=>{
+      const pending = await call('search',{...args,query:'loratadnia'});
+      assert.equal(pending.confirmation?.question,'Você quis dizer loratadina?');
+      assert.deepEqual(pending.results[0].products,[]);
+      const confirmed = await call('search',pending.confirmation.onYes);
+      assert.deepEqual(confirmed.results.map(group=>group.retailerId),[retailer]);
+      const products = confirmed.results[0].products;
+      assert.ok(products.length);
+      assert.ok(products.every(p=>p.activeIngredients?.some(s=>/\bloratadina\b/i.test(s))));
+      const rest = await call('suggest',pending.confirmation.onNo);
       assert.equal(rest.retailerId,retailer);
-      assert.ok(rest.suggestions.every(s=>s.toLowerCase()!=='loratadina'));
-      return rest.status;
+      assert.ok(['suggestions','no_suggestions'].includes(rest.status));
+      assert.ok(rest.suggestions.every(s=>!/\bloratadina\b/i.test(s)));
+      return rest.interaction;
     });
     await check(retailer,'SKU and catalog offer',async()=>{
       const d=await call('product',{...args,sku});

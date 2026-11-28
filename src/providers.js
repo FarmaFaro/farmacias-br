@@ -1,7 +1,7 @@
 import { searchCatalogPage } from 'drogasil-cli/catalog-search';
 import { isDcbName, medicationIntent } from 'drogasil-cli/medication-catalog';
 import {
-  getProductsBySku, listStores, productInfo, resolveMedication, searchProducts, searchStockWindows, stockQuantity,
+  compareProducts, getMedicationInfo, getProductsBySku, getStoreDirectory, listStores, productInfo, resolveMedication, searchProducts, searchStockWindows, stockQuantity,
 } from 'drogasil-cli';
 import { retailer as pagueMenos, searchVerifiedCatalog } from 'paguemenos-cli';
 import { retailer as saoPaulo } from 'drogariasaopaulo-cli';
@@ -12,15 +12,43 @@ function catalogRow(hit) {
   return {
     retailer: 'Drogasil', sku: String(hit.sku), gtin: hit.eanCode ? String(hit.eanCode) : null,
     name: hit.name, brand: hit.brand, type: info.type, pack: info.pack, facts: hit.details ?? {},
+    dosageForm:hit.filters?.['Forma farmacêutica'],
     productUrl: validLink?.origin === 'https://www.drogasil.com.br' ? validLink.href : null,
     currentPrice: info.referencePriceBRL ?? null, listPrice: null, currency: 'BRL', inStock: null,
     priceScope: 'catalog_reference', observedAt: new Date().toISOString(),
   };
 }
 
+export async function compareDrogasil({query, includeGenerics, coordinates, zipcode, store, expandSearch}, compare = compareProducts) {
+  const origin = coordinates ?? (zipcode ? {zipcode} : null);
+  const data = await compare(query, {origin, store, includeGenerics, expandSearch, resolveNames:true, includeUnpriced:true});
+  const requested = new Set(data.requestedBrandSkus ?? data.referenceSkus ?? (/^\d+$/.test(query) ? [query] : []));
+  const convert = hit => {
+    const {facts, ...row} = catalogRow(hit);
+    const stores = hit.stores?.map(branch => ({
+      id:String(branch.id), name:branch.businessName, address:branch.address, distanceKm:branch.distanceKMFromSearch != null && Number.isFinite(Number(branch.distanceKMFromSearch))
+        ? Number(branch.distanceKMFromSearch) : null,
+      quantity:branch.quantity, isOpen:branch.branchService?.isOpen, ...(branch.phone && {phone:branch.phone}),
+    }));
+    return {...row, retailerId:'drogasil',
+      role:requested.size && !requested.has(row.sku) && row.type === 'Genérico' ? 'generic' : 'requested',
+      ...(stores && {stores, closestStore:stores[0] ?? null, branchQuantity:stores[0]?.quantity ?? null, stockStatus:hit.stockStatus})};
+  };
+  const products = (data.products ?? []).map(convert);
+  const fixed = store ? products.find(row=>row.closestStore)?.closestStore : null;
+  return {...data, retailerId:'drogasil', products,
+    ...(data.candidates && {candidates:data.candidates.map(convert)}),
+    ...(data.groups && {groups:data.groups.map(group=>group.map(convert))}),
+    ...(origin && {stockEvidence:'branch_quantity'}),
+    ...(store && {fixedStore:{selector:store,status:fixed?'identified':'store_unconfirmed',branch:fixed ?? null}})};
+}
+
 const drogasil = {
   name: 'Drogasil',
+  info: getMedicationInfo,
+  compare:compareDrogasil,
   stores: listStores,
+  directory: getStoreDirectory,
   async search(query, page, limit) {
     return (await searchProducts(query, { page: page - 1, hitsPerPage: limit })).hits.map(catalogRow);
   },
@@ -33,7 +61,8 @@ const drogasil = {
   async searchCatalogPage(query, page, limit) {
     const result = await searchCatalogPage(query, {page:page - 1, hitsPerPage:limit});
     const products = result.hits.map(hit => ({
-      ...catalogRow(hit), activeIngredients:hit.activeIngredients, ingredientEvidence:hit.ingredientEvidence,
+      ...catalogRow(hit), activeIngredients:hit.activeIngredients ?? hit.details?.activeIngredients?.map(a=>a.description).filter(Boolean),
+      ingredientEvidence:hit.ingredientEvidence ?? (hit.details?.activeIngredients?.length ? {source:'retailer_field',field:'details.activeIngredients.description'} : undefined),
     }));
     return {products, pages:result.nbPages};
   },

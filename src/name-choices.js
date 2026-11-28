@@ -21,6 +21,11 @@ export async function clarifyLookup(tool, args, scope, clarify = nameChoices) {
     const select = term => args.queries
       ? {...args, queries:queries.map((text, i) => i === index ? term : text)}
       : {...args, query:term};
-    return {status:'needs_name_confirmation', ...choiceFollowup(choices, tool, select, {...scope,query})};
+    const alternatives = {...scope, query};
+    if (choices.length === 1 && ['pharmacy_info', 'get_medication_info'].includes(tool)) {
+      const {scope:factScope, page, limit} = args;
+      alternatives.resumeInfo = {tool, queries, index, scope:factScope, page, limit};
+    }
+    return {status:'needs_name_confirmation', ...choiceFollowup(choices, tool, select, alternatives)};
   }
 }

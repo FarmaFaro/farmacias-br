@@ -1,10 +1,10 @@
 // Live catalog acceptance through stdio MCP. No lookup requires an origin.
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-const client = new Client({name:'name-clarification-check', version:'1'});
+const client = new ReleaseCheckClient({name:'name-clarification-check', version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint
   ? new StreamableHTTPClientTransport(new URL(endpoint))
@@ -36,9 +36,48 @@ try {
     console.log(tool + ' passed');
   }
   const all = ['drogasil','paguemenos','drogariasaopaulo'];
+  const presentations = [
+    {typed:'rhibotriu sublingual', corrected:'rivotril sublingual', name:/rivotril/i,
+      strength:/0[.,]25\s*mg\b/i, pack:/30\s*comprimidos?/i, form:/sublingua(?:l|is)/i},
+    {typed:'Rivortil por via sublingual 0,25 mg', corrected:'rivotril por via sublingual 0.25 mg', name:/rivotril/i,
+      strength:/0[.,]25\s*mg\b/i, pack:/30\s*comprimidos?/i, form:/sublingua(?:l|is)/i},
+    {typed:'Rivortil caixa com 30 comprimidos', corrected:'rivotril caixa com 30 comprimidos',
+      name:/rivotril/i, pack:/30\s*comprimidos?/i},
+    {typed:'zoupidenn em gotas, frasco de 20 mL', corrected:'zolpidem em gotas, frasco de 20 ml', ingredient:/\bzolpidem\b/i,
+      strength:/10\s*mg\s*\/\s*ml/i, pack:/20\s*ml\b/i, form:/gotas/i},
+  ];
   for (let mask=1; mask<8; mask++) {
     const retailers = all.filter((_, index) => mask & (1 << index));
     const scope = retailers.length === 1 ? {retailer:retailers[0]} : {retailers};
+    for (const example of presentations) {
+      const question = await call('pharmacy_search',{...scope,query:example.typed});
+      assert.equal(question.reply,'Você quis dizer '+example.corrected+'?');
+      assert.ok(question.results.every(group => !group.products.length));
+      const accepted = await call('pharmacy_search',question.confirmation.onYes);
+      assert.deepEqual(accepted.results.map(group => group.retailerId),retailers);
+      for (const group of accepted.results) {
+        assert.equal(group.status,'matches',group.retailerId+' '+example.corrected);
+        assert.ok(group.products.length);
+        for (const product of group.products) {
+          const label = [product.name,product.pack,product.dosageForm].filter(Boolean).join(' ');
+          if (example.ingredient) assert.ok(product.activeIngredients?.some(name => example.ingredient.test(name)),group.retailerId);
+          if (example.name) assert.match(product.name,example.name);
+          for (const pattern of [example.strength,example.pack,example.form].filter(Boolean)) assert.match(label,pattern);
+        }
+      }
+    }
+    const misspelling = await call('pharmacy_search', {...scope, query:'dippirronnah'});
+    assert.equal(misspelling.reply, 'Você quis dizer dipirona?');
+    assert.ok(misspelling.results.every(group => !group.products.length));
+    const alternatives = await call('pharmacy_suggest', misspelling.confirmation.onNo);
+    assert.ok(!['partial','source_failed'].includes(alternatives.status));
+    assert.ok(alternatives.suggestions.every(name => !/\bdipirona\b/i.test(name)));
+    const confirmed = await call('pharmacy_search', misspelling.confirmation.onYes);
+    assert.deepEqual(confirmed.results.map(group => group.retailerId), retailers);
+    for (const group of confirmed.results) {
+      assert.ok(group.products.length && group.products.every(product =>
+        product.activeIngredients?.some(name => /\bdipirona\b/i.test(name))), group.retailerId);
+    }
     for (const tool of ['pharmacy_search', 'pharmacy_suggest']) {
       const reply = await call(tool, {...scope, query:'dexa', limit:7});
       assert.equal(reply.interaction, 'awaiting_name_choice');
@@ -69,5 +108,16 @@ try {
         product.activeIngredients?.some(name => /\bmorfina\b/i.test(name))), group.retailerId);
     }
     console.log(retailers.join(' + ') + ' passed');
+  }
+  const uncertain = await call('pharmacy_search',{retailers:all,query:'Rivortil via sublingual 2 mg'});
+  assert.equal(uncertain.interaction,'awaiting_confirmation');
+  const rejected = await call('pharmacy_suggest',uncertain.confirmation.onNo);
+  assert.ok(['no_suggestions','suggestions'].includes(rejected.status));
+  assert.ok(rejected.suggestions.every(term=>!/\brivotril\b/i.test(term)));
+  const incompatible = await call('pharmacy_search',uncertain.confirmation.onYes);
+  assert.deepEqual(incompatible.results.map(group=>[group.status,group.products.length]),all.map(()=>['no_match',0]));
+  for (const query of ['Rivotril sublingual 2 mg','Rivotril sublingual 0,25 mg 60 comprimidos','zolpidem em gotas, frasco de 30 mL']) {
+    const negative = await call('pharmacy_search',{retailers:all,query});
+    assert.deepEqual(negative.results.map(group => [group.status,group.products.length]),all.map(() => ['no_match',0]),query);
   }
 } finally { await client.close(); }

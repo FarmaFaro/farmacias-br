@@ -2,11 +2,14 @@
 import {createHash} from 'node:crypto';
 import {performance} from 'node:perf_hooks';
 import {readFile,writeFile} from 'node:fs/promises';
+import {parseArgs} from 'node:util';
 import {isDcbName,medicationIntent,nameChoices} from 'drogasil-cli/medication-catalog';
 import {resolveMedication} from 'drogasil-cli';
 
 const here = file => new URL(file, import.meta.url);
-const raw = await readFile(here('cases.json'));
+const {values:{cases:caseFile, out}} = parseArgs({options:{cases:{type:'string'},out:{type:'string'}}});
+if (caseFile && !out) throw Error('Supply a separate --out file for a different case set.');
+const raw = await readFile(caseFile ?? here('cases.json'));
 const cases = JSON.parse(raw);
 const caseDigest = createHash('sha256').update(raw).digest('hex');
 const fold = text => text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
@@ -43,5 +46,6 @@ for (const [index,c] of cases.entries()) {
   const local = picks.length===1 && candidates.includes(fold(picks[0])) ? fold(picks[0]) : null;
   rows.push({id:index+1,candidates,local,native:picks,localMs:timings});
 }
-await writeFile(here('catalog.json'),JSON.stringify({caseDigest,capturedAt:new Date().toISOString(),evidence:Object.fromEntries(evidence),rows},null,2)+'\n');
+await writeFile(out ?? here('catalog.json'),JSON.stringify({caseDigest,capturedAt:new Date().toISOString(),evidence:Object.fromEntries(evidence),rows},null,2)+'\n',
+  {flag:out ? 'wx' : 'w'});
 console.log(rows.length+' consultas, '+evidence.size+' nomes documentados.');

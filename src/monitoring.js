@@ -113,12 +113,12 @@ function pickupQuoteIssues(result, items = []) {
 }
 
 // Retain source outcomes for narrowed MCP answers without serializing the catalog.
-export const observationSource = Symbol('observationSource');
+export const observationSources = new WeakMap();
 
 // One observation per basket line, retailer, or standalone lookup. The mapper
 // only returns enumerated categories. No strings from source payloads pass through.
 export function observations(operation, args, result) {
-  result = result[observationSource] ?? result;
+  result = observationSources.get(result) ?? result;
   if (operation.startsWith('pharmacy_')) operation = operation.slice(9);
   if (operation === 'plan') operation = 'plan_purchase';
   if (!operations.has(operation)) return [];

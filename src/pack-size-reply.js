@@ -1,4 +1,4 @@
-import {observationSource} from './monitoring.js';
+import {observationSources} from './monitoring.js';
 import {retailerNames} from './basket-display.js';
 import {purchaseCatalogNotice} from 'drogasil-cli/retailer-workflows';
 
@@ -42,5 +42,7 @@ export function packSizeReply(data, queries) {
     return lines.join('\n\n');
   });
   const reply = answers.join('\n\n');
-  return {content:[{type:'text', text:reply}], structuredContent:{focus:'pack', reply, [observationSource]:data}};
+  const structuredContent = {focus:'pack', reply};
+  observationSources.set(structuredContent, data);
+  return {content:[{type:'text', text:reply}], structuredContent};
 }

@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {CallToolResultSchema} from '@modelcontextprotocol/sdk/types.js';
 import {medicationInfo, schemas} from '../src/index.js';
 import {observations} from '../src/monitoring.js';
 import {toolReply} from '../src/server.js';
@@ -195,6 +196,7 @@ test('size-only answers contain the selected listings and retain the full monito
     const args = {queries,focus:'pack',...(value.retailerId ? {retailer:value.retailerId} : {retailers:groups.map(g=>g.retailerId)})};
     const result = toolReply('info', args, value);
     const {reply} = result.structuredContent;
+    assert.doesNotThrow(() => CallToolResultSchema.parse(result));
     assert.deepEqual(result.content,[{type:'text',text:reply}]);
     assert.ok(reply.includes(card.source));
     if (value !== groups[1]) assert.match(reply,/título indica 15 mL.*1,5 mL.*sem confirmação/s);

@@ -1,7 +1,10 @@
 // Run with a caller-supplied test CEP. Live catalogs can change independently of this release.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
+import {providers} from '../src/providers.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -13,6 +16,17 @@ const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)
   new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../bin/server.js',import.meta.url))]});
 const query='Sinvasmax 20 mg 30 comprimidos';
 const retailer='paguemenos';
+const packFile=new URL('../data/cmed-packs.json.gz',import.meta.resolve('drogasil-cli'));
+const registry=JSON.parse(gunzipSync(readFileSync(packFile))).rows;
+function conflictingRegistration(row) {
+  const official=registry.filter(([,codes])=>codes.includes(row.gtin)).map(record=>record[2]);
+  assert.ok(official.length,'Missing registered barcode for '+row.name);
+  const declared=[row.facts?.['Registro MS'],row.facts?.NumeroRegistroMS,row.details?.ms].flat().filter(Boolean);
+  return declared.some(value=>{
+    const digits=String(value).replace(/\D/g,'');
+    return !official.some(number=>digits===number || (digits.length===9 && number.startsWith(digits)));
+  });
+}
 try {
   await client.connect(transport);
   for (const [name,args] of [
@@ -51,7 +65,15 @@ try {
   assert.equal(absent.requestedBrand.status,'no_exact_catalog_match');
   assert.equal(listed.requestedBrand.status,'listed');
   assert.ok(listed.choices.length && listed.choices.every(o=>/sinvasmax/i.test(o.name)));
-  assert.ok(listed.comparisonOptions.length);
+  const [shopListing]=await providers.drogariasaopaulo.byGtin(listed.choices[0].gtin);
+  assert.equal(shopListing.gtin,listed.choices[0].gtin);
+  if (conflictingRegistration(shopListing)) {
+    assert.equal(listed.comparisonStatus,'unverified_reference_presentation');
+    assert.deepEqual(listed.comparisonOptions,[]);
+  } else {
+    assert.equal(listed.comparisonStatus,'documented');
+    assert.ok(listed.comparisonOptions.length);
+  }
   for (const option of listed.comparisonOptions) {
     assert.equal(option.role,'presentation_comparison');
     assert.equal(option.branchQuantity,null);
@@ -61,5 +83,23 @@ try {
     for (const stop of plan.stops) for (const pickup of stop.pickups) assert.match(pickup.name,/sinvasmax/i);
   }
   console.log('Drogaria São Paulo:',listed.choices[0].name,'primeiro;',listed.comparisonOptions.length,'genéricos comparados separadamente.');
+  // A disputed brand must not turn a whole chain's comparisons off.
+  const second=await client.callTool({name:'pharmacy_compare',arguments:{
+    retailer:'drogariasaopaulo',query:'Unak 20 mg 30 comprimidos',includeGenerics:true,
+  }},undefined,{timeout:150000});
+  assert.ok(!second.isError,second.content?.[0]?.text);
+  const verified=second.structuredContent;
+  assert.equal(verified.requestedBrand.status,'listed');
+  assert.equal(verified.comparisonStatus,'documented');
+  assert.ok(verified.comparisonOptions.length);
+  const catalog=await providers.drogariasaopaulo.search('sinvastatina 20 mg 30 comprimidos',1,50);
+  for (const option of verified.comparisonOptions) {
+    const offer=catalog.find(row=>row.gtin===option.gtin && row.sku===option.sku && row.sellerId===option.sellerId);
+    assert.ok(offer,'Missing independent listing for '+option.name);
+    assert.equal(conflictingRegistration(offer),false,option.name);
+    assert.equal(option.role,'presentation_comparison');
+    assert.ok(option.registeredRecords.length);
+  }
+  console.log('Drogaria São Paulo:',verified.requestedBrand.name,verified.comparisonOptions.length,'apresentações verificadas.');
   console.log('MCP',client.getServerVersion().version);
 } finally { await client.close(); }

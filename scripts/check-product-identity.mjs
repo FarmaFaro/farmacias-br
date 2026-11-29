@@ -36,6 +36,14 @@ try {
   assert.equal(prices.status,'matched','The live catalog must identify the exact pack to pass the smoke test');
   assert.deepEqual(prices.checkedRetailers.map(row=>row.retailer),['Pague Menos']);
   assert.ok(prices.onlineOffers.length && prices.onlineOffers.every(offer=>offer.retailer==='Pague Menos' && Number.isFinite(offer.currentPrice)));
+  const chosen = await ask('pharmacy_prices',{query:'81128',retailer:'drogasil',retailers});
+  const offers = chosen.structuredContent.onlineOffers;
+  assert.equal(chosen.structuredContent.status,'matched');
+  assert.deepEqual(new Set(offers.map(row=>row.retailer)),new Set(['Pague Menos','Drogaria São Paulo']));
+  const answer = chosen.content[0].text;
+  assert.match(answer,/paracetamol/i);
+  assert.doesNotMatch(answer,/81128|código|\bDrogasil\b/i);
+  assert.ok(offers.every(row=>answer.includes(row.retailer)));
   const facts = await ask('pharmacy_info',{retailers,queries:['Patz GTS em gotas']});
   const evidence = facts.content[0].text;
   assert.doesNotMatch(evidence,/c[oó]digo de barras|\b(?:SKU|EAN|GTIN)\b/i);

@@ -436,3 +436,15 @@ test('factual and shopping explanations describe the pack and cite the sources w
     assert.equal(response.structuredContent.query,query);
   }
 });
+
+
+test('an identification-only retailer contributes a product name without a competing price in shopper text', () => {
+  const product = 'Paracetamol 750 mg 20 comprimidos';
+  const data = {status:'matched',reference:{name:product,retailer:'Drogasil',sku:'81128',referencePriceBRL:9.99},
+    verifiedOffers:[],onlineOffers:[{retailer:'Pague Menos',name:product,currentPrice:10.49,productUrl:'https://example.com/caixa'}]};
+  const result = toolReply('prices',{retailer:'drogasil',retailers:['paguemenos']},data);
+  assert.ok(result.content[0].text.startsWith(product));
+  assert.match(result.content[0].text,/Preço anunciado online.*Pague Menos.*10,49/);
+  assert.doesNotMatch(result.content[0].text,/Drogasil|9,99|81128|código/i);
+  assert.equal(result.structuredContent.reference.referencePriceBRL,9.99);
+});

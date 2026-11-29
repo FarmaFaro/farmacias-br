@@ -10,7 +10,7 @@ const retailers = splitPickup ? ['drogasil','paguemenos'] : ['paguemenos','droga
 const items = [
   {query:'Dimorf em gotas', brand:'Dimorf', includeGenerics:false},
   splitPickup
-    ? {query:'Solução fisiológica Dauf Pro Soro 0,9% 500 mL', brand:'Dauf', includeGenerics:false}
+    ? {query:'soro Dauf Pro de 500 mL', brand:'Dauf Pro', includeGenerics:false}
     : {query:'Descongestionante nasal spray Ever Care', brand:'Ever Care', includeGenerics:false},
 ];
 function verifySplit(result) {

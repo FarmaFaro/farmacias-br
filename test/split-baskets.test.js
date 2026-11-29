@@ -258,6 +258,23 @@ test('route focus preserves partial coverage, clarification and the native Droga
   }
 });
 
+test('a route-only partial basket asks about the actual local packs and retains the choices for a reply', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const missing = {item:1,name:'Segunda marca',outcomes:[{retailerId:'drogariasaopaulo',reason:'presentation_choice'}]};
+  const partialBasket = {requestedCount:2,filledCount:1,plans:[{objective:'both',totalBRL:5,
+    stopCount:1,roundTripKm:1,stops:[],unfilled:[missing]}]};
+  const choices = [{sku:'101',sellerId:'1',name:'Marca com 36 comprimidos'},
+    {sku:'103',sellerId:'1',name:'Marca com 36 comprimidos + Porta Blíster'}];
+  const args = {retailer:'drogariasaopaulo',items:items.slice(0,2),focus:'plans'};
+  const d = {pickupPlans:{partialBasket},tables:[{status:'matches'},{status:'choose_reference',choices}]};
+  const result = shoppingReply(toolReply('plan_purchase',args,d),args).structuredContent;
+  assert.match(result.reply,/1 de 2/);
+  assert.match(result.reply,/Drogaria São Paulo: Marca com 36 comprimidos ou Marca com 36 comprimidos \+ Porta Blíster/);
+  assert.match(result.reply,/Qual apresentação você prefere/);
+  assert.deepEqual(result.pendingChoices,[{retailerId:args.retailer,item:1,products:choices}]);
+  assert.doesNotMatch(result.reply,/101|103/);
+});
+
 test('shopper-facing MCP compares route length and names the branch at its address', async () => {
   const {shoppingReply} = await import('../src/server.js');
   const stop = {retailerId:'drogariasaopaulo',name:'Filial Praça',address:{street:'Rua Principal',number:'12'},

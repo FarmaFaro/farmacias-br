@@ -19,7 +19,7 @@ const args = {
   ...(acrossChains ? {retailers:chains} : {retailer:'paguemenos'}), origin:{zipcode},
   items:products.map(({typed,full,brand})=>({
     query:acrossChains ? typed : full,
-    brand:acrossChains && brand === 'Dauf' ? 'Pro Soro Dauf' : brand,
+    brand:acrossChains && brand === 'Dauf' ? 'Pro Soro' : brand,
     includeGenerics:false,
   })),
 };

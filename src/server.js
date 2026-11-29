@@ -36,6 +36,30 @@ function shopperProductName(table) {
   return [table.query, table.requestedBrand?.name].find(value => value && !/^\d+$/.test(value));
 }
 
+// Keep a pending pack choice attached to its own retailer and original basket line.
+function pendingRouteChoices(basket, outcomes, args) {
+  const partial = basket.partialBasket;
+  if (!partial) return [];
+  const choices = [];
+  const pending = new Map();
+  const unfilled = [...(partial.unfilled ?? []), ...partial.plans.flatMap(plan => plan.unfilled ?? [])];
+  for (const {item,outcomes:reasons} of unfilled) {
+    for (const {retailerId,reason} of reasons) {
+      if (reason === 'presentation_choice') pending.set(retailerId + ':' + item,{retailerId,item});
+    }
+  }
+  for (const {retailerId,item} of pending.values()) {
+    const group = outcomes.find(row => (row.retailerId ?? args.retailer) === retailerId);
+    const table = group?.tables?.[item];
+    if (!table || table.referenceCatalog || !needsPresentationChoice(table)) continue;
+    const products = (table.choices ?? table.candidates ?? []).filter(p => p.name).map(p => ({
+      name:p.name, sku:p.sku, ...(p.sellerId && {sellerId:p.sellerId}),
+    }));
+    if (products.length > 1) choices.push({retailerId,item,products});
+  }
+  return choices;
+}
+
 function referenceChoiceTables(result) {
   return (result.tables ?? [result]).filter(table => ['choose_reference','ambiguous'].includes(table.status) &&
     table.referenceCatalog === 'drogasil' && table.presentationChoices?.length);
@@ -416,16 +440,21 @@ export function shoppingReply(response, args = {}) {
     const checked = data.checkedRetailers ?? [args.retailer];
     const chains = checked.map(id => retailerNames[id]).filter(Boolean);
     const incomplete = [...new Set(basket.lookupFailures?.map(failure => retailerNames[failure.retailerId]).filter(Boolean))];
+    const pendingChoices = pendingRouteChoices(basket,outcomes,args);
+    const questions = pendingChoices.map(({retailerId,products}) => retailerNames[retailerId] + ': ' +
+      new Intl.ListFormat('pt-BR',{type:'disjunction'}).format([...new Set(products.map(p => p.name))]) +
+      '. Qual apresentação você prefere?');
     const reply = [chains.length && 'Redes consultadas: ' + chains.join(', ') + '.',
       itinerary, describeBasketGenerics(data.genericOutcomes, retailerNames),
       catalogMissSummary, guidance.packConflictGuidance, guidance.equivalenceGuidance,
       referenceChoices.length && 'Outras apresentações no catálogo de referência da Drogasil: ' + referenceChoices.join('. ') +
         '. A disponibilidade dessas alternativas nas redes indicadas ficou sem confirmação.',
-      otherPackChoices && !referenceChoices.length && 'Há outras apresentações que ainda dependem da escolha da embalagem.',
+      !pendingChoices.length && otherPackChoices && !referenceChoices.length && 'Há outras apresentações que ainda dependem da escolha da embalagem.',
       incomplete.length && 'Retirada com cobertura parcial: ' + incomplete.join(', ') + '.',
       native?.stockIncomplete && 'Parte do estoque das filiais ficou sem confirmação.',
-      native?.priceIncomplete && 'Parte dos preços ficou sem confirmação.'].filter(Boolean).join('\n\n');
-    const structuredContent = {focus:'plans', nextAction:guidance.nextAction, reply, orderEvidence:data.orderEvidence};
+      native?.priceIncomplete && 'Parte dos preços ficou sem confirmação.', ...questions].filter(Boolean).join('\n\n');
+    const structuredContent = {focus:'plans', nextAction:guidance.nextAction, reply, orderEvidence:data.orderEvidence,
+      ...(pendingChoices.length && {pendingChoices})};
     observationSources.set(structuredContent, data);
     return {content:[{type:'text',text:reply}], structuredContent};
   }

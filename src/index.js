@@ -26,13 +26,14 @@ const withLocation = shape => optionalLocation(shape)
   .refine(value => Boolean(value.zipcode || value.coordinates), 'Informe o CEP ou as coordenadas');
 const query = z.string().trim().min(1).max(150);
 const infoScope = z.enum(['catalog','brazil']);
+const packFocus = z.literal('pack').optional().describe('For questions only about pack size in the selected catalogs. Relay the sourced reply as the complete answer.');
 const infoQueries = z.array(query).min(1).max(10);
 const infoPage = z.number().int().min(1).max(100);
 const infoLimit = z.number().int().min(1).max(50);
 const resumeInfo = z.strictObject({
   tool:z.enum(['pharmacy_info','get_medication_info']), queries:infoQueries,
   index:z.number().int().nonnegative(), scope:infoScope.optional(),
-  page:infoPage.optional(), limit:infoLimit.optional(),
+  page:infoPage.optional(), limit:infoLimit.optional(), focus:packFocus,
 }).refine(value => value.index < value.queries.length, 'Medicamento fora da lista');
 export const schemas = {
   plan: purchaseSchema,
@@ -46,7 +47,7 @@ export const schemas = {
     limit: z.number().int().min(1).max(50).default(7) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers')
     .refine(({resumeInfo:r, declinedTerm, listAll, query, retailer, retailers}) =>
       !r || (declinedTerm && !listAll && r.queries[r.index] === query && (retailer || retailers) &&
-        (r.tool === 'pharmacy_info' || (retailer === 'drogasil' && r.page == null && r.limit == null))),
+        (r.tool === 'pharmacy_info' || (retailer === 'drogasil' && r.page == null && r.limit == null && !r.focus))),
     'Use a continuação da pergunta original sobre medicamentos'),
   product: z.strictObject({ retailer, sku:sku.optional(), skus:z.array(sku).min(1).max(100).optional(),
     gtin:z.string().refine(validGtin, 'GTIN inválido').optional() }).refine(
@@ -69,7 +70,8 @@ export const schemas = {
   })).min(1).max(20)}).refine(v=>v.items.every(item=>!item.selectedPack || v.retailers.includes(item.selectedPack.retailer)),
     'Escolha uma apresentação de uma das redes consultadas'),
   info: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), scope:infoScope.default('catalog'), queries:infoQueries,
-    page:infoPage.default(1), limit:infoLimit.default(20)})
+    page:infoPage.default(1), limit:infoLimit.default(20), focus:packFocus})
+    .refine(args => !args.focus || args.scope === 'catalog', 'Para apresentações nacionais, use a consulta completa')
     .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione a rede ou as redes para a consulta'),
   snapshot: z.strictObject({retailer:retailer.optional(), retailers:z.array(retailer).min(1).max(3)
     .refine(ids => new Set(ids).size === ids.length, 'Rede repetida').optional(),

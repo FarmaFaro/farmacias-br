@@ -151,6 +151,18 @@ try {
           data = r.structuredContent;
         }
         verify(data,retailers);
+        if (surface === 'mcp') {
+          const pack = await client.callTool({name:'pharmacy_info',arguments:{
+            queries:['Luftal Max em gotas'], retailers, focus:'pack',
+          }}, undefined, {timeout:180000});
+          assert.ok(!pack.isError);
+          const {reply} = pack.structuredContent;
+          assert.deepEqual(pack.content,[{type:'text',text:reply}]);
+          assert.doesNotMatch(JSON.stringify(pack.structuredContent),/presentationSource|GTIN|referencePriceBRL|SKU/i);
+          if (retailers.includes('paguemenos')) assert.match(reply,/título indica 15 mL.*ficha informa 1,5 mL/);
+          for (const [id,domain] of [['drogasil','drogasil.com.br'],['paguemenos','paguemenos.com.br'],['drogariasaopaulo','drogariasaopaulo.com.br']])
+            assert.equal(reply.includes(domain),retailers.includes(id));
+        }
         console.log('PASS',surface,retailers.join('+'));
       } catch (err) {
         failures++;

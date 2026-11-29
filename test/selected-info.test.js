@@ -176,3 +176,49 @@ test('the shopper summary cites each requested pharmacy for volume, including wh
   assert.doesNotMatch(text,/reference\.example|012345678905/);
   assert.match(text,/causa da divergência.*desconhecidas/);
 });
+
+test('size-only answers contain the selected listings and retain the full monitoring outcomes', () => {
+  const card = {name:'Marca em gotas', source:'https://loja.example/frasco', gtin:'012345678905',
+    presentationSource:'https://outra.example', prescription:{required:true}};
+  const queries = ['Marca em gotas','987654321'];
+  const groups = [
+    {retailerId:'paguemenos', results:[
+      {query:queries[0],status:'partial',products:[],unconfirmedProducts:[{...card,packConflict:{labelMl:[15],quantityMl:[1.5]}}]},
+      {query:queries[1],status:'no_match',products:[]},
+    ]},
+    {retailerId:'drogariasaopaulo', results:[
+      {query:queries[0],status:'matches',products:[{...card,packs:['15 mL']}]},
+      {query:queries[1],status:'source_failed',products:[]},
+    ]},
+  ];
+  for (const value of [...groups,{results:groups}]) {
+    const args = {queries,focus:'pack',...(value.retailerId ? {retailer:value.retailerId} : {retailers:groups.map(g=>g.retailerId)})};
+    const result = toolReply('info', args, value);
+    const {reply} = result.structuredContent;
+    assert.deepEqual(result.content,[{type:'text',text:reply}]);
+    assert.ok(reply.includes(card.source));
+    if (value !== groups[1]) assert.match(reply,/título indica 15 mL.*1,5 mL.*sem confirmação/s);
+    if (value !== groups[0]) assert.match(reply,/embalagem publicada de 15 mL/);
+    if (value === groups[0]) assert.match(reply,/Nenhuma apresentação encontrada/);
+    if (value === groups[1]) assert.match(reply,/consulta à ficha falhou/);
+    assert.doesNotMatch(JSON.stringify(result),/012345678905|987654321|outra\.example|prescription/);
+    assert.deepEqual(observations('pharmacy_info',args,result.structuredContent),observations('pharmacy_info',args,value));
+  }
+  const unknown = toolReply('info',{retailer:'drogasil',queries:['Exemplo'],focus:'pack'},{
+    retailerId:'drogasil',results:[{status:'partial',unconfirmedProducts:[{...card,manufacturerClaims:[{}]}]}],
+  });
+  assert.match(unknown.structuredContent.reply,/tamanho da embalagem não informado.*correspondência.*por confirmar/);
+});
+
+test('pack focus survives name confirmation, rejection and selecting a new term', async () => {
+  const {clarifyLookup} = await import('../src/name-choices.js');
+  const args = {focus:'pack', queries:['Mar'], retailer:'paguemenos'};
+  assert.ok(schemas.info.safeParse(args).success);
+  assert.equal(schemas.info.safeParse({...args,scope:'brazil'}).success,false);
+  const scope = {retailer:args.retailer};
+  const pending = await clarifyLookup('pharmacy_info',args,scope,async () => ['Marca']);
+  assert.equal(toolReply('info',args,pending).structuredContent.confirmation.onYes.focus,'pack');
+  const no = schemas.suggest.parse(JSON.parse(JSON.stringify(pending.confirmation.onNo)));
+  const r = toolReply('suggest',no,{status:'suggestions',suggestions:['Outra']});
+  assert.deepEqual(r.structuredContent.alternatives[0].onSelect,{...args,queries:['Outra']});
+});

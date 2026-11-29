@@ -137,3 +137,25 @@ test('when a fact lookup is declined, choosing another name resumes only that fa
     assert.equal(schemas.suggest.safeParse({...no,resumeInfo:{...no.resumeInfo,index:20}}).success,false);
   }
 });
+
+test('different forms under one barcode remain separate catalog listings before any price or stock query', async () => {
+  const ids = ['paguemenos','drogariasaopaulo'];
+  const gtin = '7899547543766';
+  const titles = ['Produto 30 mg 60 cápsulas de liberação prolongada','Produto 30 mg 60 comprimidos'];
+  const sources = Object.fromEntries(ids.map((id,i) => [id,{
+    search:async () => [{sku:String(i+1),gtin,name:titles[i],productUrl:'https://example.org/'+id}],
+  }]));
+  const search = async retailers => searchCatalog({retailers,query:'Produto'}, sources, async () => []);
+  for (const order of [ids, [...ids].reverse()]) {
+    const result = await search(order);
+    assert.deepEqual(result.results.map(group => group.products.length), [1,1]);
+    assert.deepEqual(result.presentationConflicts[0].listings.map(row => row.retailerId),order);
+    const message = toolReply('search', {query:'Produto'}, result).content[0].text;
+    assert.ok(titles.every(title => message.includes(title)));
+    assert.match(message,/equivalência.*a confirmar/);
+    assert.ok(!message.includes(gtin));
+  }
+  assert.equal((await search([ids[0]])).presentationConflicts, undefined);
+  titles[1] = titles[0];
+  assert.equal((await search(ids)).presentationConflicts, undefined);
+});

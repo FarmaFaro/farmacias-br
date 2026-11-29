@@ -140,6 +140,27 @@ function termKey(value) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, '');
 }
 
+// Search listings remain grouped by pharmacy. A shared barcode can identify
+// conflicting published presentations even before someone asks for a price.
+function catalogPackConflicts(results) {
+  const byBarcode = new Map();
+  for (const {products} of results) {
+    for (const row of products) {
+      if (!validGtin(row.gtin ?? '')) continue;
+      if (!byBarcode.has(row.gtin)) byBarcode.set(row.gtin, []);
+      byBarcode.get(row.gtin).push(row);
+    }
+  }
+  const conflicts = [];
+  for (const [gtin, rows] of byBarcode) {
+    if (new Set(rows.map(row => row.retailerId)).size < 2) continue;
+    if (agreeOnRetailPack(rows).status !== 'presentation_unconfirmed') continue;
+    const listings = rows.map(({retailerId, name, productUrl, activeIngredients}) => ({retailerId, name, productUrl, activeIngredients}));
+    conflicts.push({gtin, status:'presentation_unconfirmed', listings});
+  }
+  return conflicts;
+}
+
 export async function searchCatalog(args, sources = providers, clarify = nameChoices) {
   const { query, retailer, retailers, page, limit } = schemas.search.parse(args);
   const ids = retailers ?? (retailer ? [retailer] : retailerIds);
@@ -183,7 +204,8 @@ export async function searchCatalog(args, sources = providers, clarify = nameCho
       return { retailerId: id, status: 'source_failed', products: [] };
     }
   }));
-  return { page, limitPerRetailer: limit, results };
+  const conflicts = ids.length > 1 ? catalogPackConflicts(results) : [];
+  return { page, limitPerRetailer: limit, results, ...(conflicts.length ? {presentationConflicts:conflicts} : {}) };
 }
 
 export async function getProduct(args, sources = providers) {

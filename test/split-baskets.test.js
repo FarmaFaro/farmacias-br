@@ -39,6 +39,50 @@ test('one-stop price and two-chain savings use properly quoted products',async()
   assert.deepEqual(r.crossRetailerPlans.comparison,{savingsBRL:2,extraStops:1,extraKm:null});
 });
 
+test('a joint pickup absent from the individual rows can minimize stops in a four-item cross-chain basket',async()=>{
+  const {shoppingReply,toolReply}=await import('../src/server.js');
+  const lines=['A','B','C','D'].map(query=>({query,brand:query,includeGenerics:false}));
+  for (const retailer of ['paguemenos','drogariasaopaulo']) {
+    const lookup = subset => {
+      const joint = subset.map(line=>line.query).join('') === 'ACD';
+      const offers = Object.fromEntries(subset.map(({query})=>[
+        query,[joint ? 3 : 2,joint ? 'Centro' : 'Filial '+query,query==='B' ? 'delivery' : 'pickup-in-point'],
+      ]));
+      const result = partner(offers,subset);
+      for (const product of result.items) {
+        for (const method of product.methods) {
+          method.address = {geoCoordinates:[origin.longitude + 0.01,origin.latitude]};
+        }
+      }
+      return result;
+    };
+    const args={origin,items:lines,retailers:['drogasil',retailer]};
+    const result=await planSelectedBaskets(args,{
+      resolve:assert.fail,
+      plan:async(id,subset)=>id===retailer ? lookup(subset) : {
+        branchChoices:subset.map(({query})=>query==='B' ? [{
+          name:query,sku:'b',packs:1,unitPriceBRL:6,
+          store:{id:'b',name:'Loja B',quantity:1,distanceKm:1,coordinates:origin},
+        }] : []),
+      },
+    });
+    const {plans,comparison,searchLimited}=result.crossRetailerPlans;
+    assert.deepEqual(result.completeRetailers,[]);
+    assert.equal(searchLimited,false);
+    assert.deepEqual(plans.map(p=>[p.stopCount,p.totalBRL]),[[2,15],[4,12]]);
+    const jointStop=plans[0].stops.find(stop=>stop.retailerId===retailer);
+    assert.equal(jointStop.name,'Centro');
+    assert.deepEqual(jointStop.pickups.map(p=>[p.item,p.evidence]),[[0,'quoted_pickup'],[2,'quoted_pickup'],[3,'quoted_pickup']]);
+    assert.equal(comparison.savingsBRL,3);
+    assert.equal(comparison.extraStops,2);
+    assert.ok(plans.every(p=>Number.isFinite(p.roundTripKm)));
+    const reply=shoppingReply(toolReply('plan_purchase',args,result));
+    assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
+    assert.match(reply.content[0].text,/Centro/);
+    assert.match(reply.content[0].text,/3,00.*2 paradas a mais/);
+  }
+});
+
 test('separate pickup points in one chain count as two, even with an unknown price',async()=>{
   const r=await report(items.slice(0,2),{drogasil:lines=>drug({},lines),
     paguemenos:lines=>partner({A:[null,'one'],B:[7,'two']},lines)},ids.slice(0,2));

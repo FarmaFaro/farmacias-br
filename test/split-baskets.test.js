@@ -328,3 +328,40 @@ test('a retailer outage preserves confirmed baskets across every selected group'
     }
   }
 });
+
+test('five-line basket ranks verified joint-only stops across all seven retailer selections', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const lines = ['A','B','C','D','E'].map(query=>({query,brand:query,includeGenerics:false}));
+  for (const selected of [ids.slice(0,1),ids.slice(1,2),ids.slice(2),ids.slice(0,2),
+    [ids[0],ids[2]],ids.slice(1),ids]) {
+    const seen = new Set();
+    const args = {origin,items:lines,retailers:selected};
+    const result = await planSelectedBaskets(args,{resolve:assert.fail, plan:async(id,subset) => {
+      seen.add(id);
+      if (id === 'drogasil') return {status:'partial',branchChoices:subset.map(({query}) => [{
+        name:query,sku:query,packs:1,unitPriceBRL:2,store:{id:query,name:'Drogasil '+query,quantity:1,distanceKm:1},
+      }])};
+      const key = subset.map(line=>line.query).join('');
+      const joint = key === (id === 'paguemenos' ? 'ACE' : 'BD');
+      return partner(Object.fromEntries(subset.map(({query}) => [query,
+        [joint ? 3 : 2,joint ? 'Filial conjunta' : 'Filial '+query]])),subset);
+    }});
+    assert.deepEqual([...seen].sort(),[...selected].sort());
+    const basket = result.crossRetailerPlans ?? result.results[0].pickupPlans;
+    assert.equal(basket.searchLimited,false);
+    const partnerA=selected.includes('paguemenos'), partnerB=selected.includes('drogariasaopaulo');
+    const stops = 5-(partnerA?2:0)-(partnerB?1:0);
+    const groupedItems = (partnerA?3:0)+(partnerB?2:0);
+    const trip = basket.plans[0];
+    assert.equal(trip.stopCount,stops);
+    assert.equal(trip.totalBRL,10+groupedItems);
+    assert.equal(basket.plans.at(-1).totalBRL,10);
+    assert.equal(basket.plans.at(-1).stopCount,5);
+    assert.deepEqual(trip.stops.flatMap(s=>s.pickups.map(p=>p.item)).sort(),[0,1,2,3,4]);
+    for (const stop of trip.stops.filter(s=>s.pickups.length>1)) {
+      assert.equal(stop.name,'Filial conjunta');
+      assert.ok(stop.pickups.every(p=>p.evidence==='quoted_pickup' && p.reportedStock===null));
+    }
+    assert.equal(shoppingReply(toolReply('plan_purchase',args,result)).structuredContent.nextAction,'answer_with_plan');
+  }
+});

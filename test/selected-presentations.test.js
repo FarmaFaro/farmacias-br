@@ -26,10 +26,12 @@ function fixtures(report) {
 for(let mask=1;mask<=7;mask++) {
   const retailers=ids.filter((_,index)=>mask & (1<<index));
   test('each selected catalog keeps its own verified alternatives: '+retailers.join('+'),async()=>{
-    for (const origin of [{},location]) {
-      const fixturesForScope=fixtures(({retailer,query,includeGenerics,coordinates})=>{
+    for (const origin of [{},location,{...location,store:'nearest'}]) {
+      const fixturesForScope=fixtures(({retailer,query,includeGenerics,coordinates,store})=>{
+        assert.equal(store,origin.store);
         assert.equal(query,name);assert.equal(includeGenerics,true);assert.deepEqual(coordinates,origin.coordinates);
-        return {retailerId:retailer, status:'matches', products:[
+        return {retailerId:retailer, status:'matches',
+          ...(store && {fixedStore:{status:'identified',branch:{id:retailer,distanceKm:2}}}), products:[
           {name,role:'requested',sku:'a'}, {name:'Exemplo genérico',role:'generic',sku:'b'}]};
       });
       const result=await comparePresentations({...options,retailers,...origin},fixturesForScope);

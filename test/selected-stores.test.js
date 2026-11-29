@@ -68,5 +68,6 @@ test('national survey keeps its date and coverage on each results page, and a sh
   const local=await storeDirectories({retailer:'paguemenos',coordinates},providers);
   assert.deepEqual(calls,[['paguemenos',coordinates]]);
   assert.equal(local.scope,'near_origin');
+  assert.deepEqual(local.coverage,{scope:'retailer_directory',complete:null});
   assert.equal(local.observedAt,undefined);
 });

@@ -415,7 +415,7 @@ export async function storeDirectories(args, sources = providers) {
         return {retailerId:id,status:'requires_origin',scope,source:locatorPages[id],page,total:null,stores:[]};
       }
       const stores = await provider.stores(origin);
-      result = {status:'checked', scope, stores, source:locatorPages[id],
+      result = {status:'checked', scope, stores, source:locatorPages[id], coverage:{scope:'retailer_directory',complete:null},
         order:origin ? (id === 'paguemenos' ? 'locator_distance' : 'straight_line_distance') : 'directory'};
     }
     return {...result, retailerId:id, page, total:result.status === 'checked' ? result.stores.length : null,

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { retailer as pagueMenos } from 'paguemenos-cli';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -38,6 +39,13 @@ const call = async (name,args) => {
 };
 const codes = ['7899547543766','7896004703398'];
 const items = codes.map((gtin,i)=>({gtin,quantity:i===0?2:1}));
+function checkPickupPoints(methods, activeBranches) {
+  for (const method of methods ?? []) {
+    if (method.channel !== 'pickup-in-point') continue;
+    const code = /^paguemenos(\d+)_/i.exec(method.pickupPointId)?.[1]?.replace(/^0+(?=\d)/,'');
+    assert.ok(activeBranches.has(code),'A pickup was not an active Pague Menos directory branch');
+  }
+}
 try {
   const endpoint=process.env.FARMACIAS_TEST_MCP_URL;
   await client.connect(endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
@@ -49,6 +57,9 @@ try {
     const selected = registry.filter((_,i)=>mask & (1<<i));
     const retailers = selected.map(chain=>chain.id);
     const location = locations[(count++)%2];
+    const activeBranches = retailers.includes('paguemenos')
+      ? new Set((await pagueMenos.stores(location.input.zipcode ?? location.input.coordinates))
+        .filter(s=>s.status==='ATIVA').map(s=>s.id.replace(/^0+(?=\d)/,''))) : null;
     const scope = ['--retailers',retailers.join(',')];
     for (const surface of ['cli','mcp']) {
       const search = surface==='cli' ? await cli(['search','paracetamol',...scope,'--limit','1']) :
@@ -72,6 +83,9 @@ try {
         await call('prices',{retailers,query:codes[0],...location.input});
       assert.deepEqual(prices.checkedRetailers.map(x=>x.retailer).sort(),selected.map(x=>x.retailer).sort());
       assert.ok(prices.verifiedOffers.length+prices.onlineOffers.length>0);
+      for (const offer of prices.verifiedOffers) {
+        if (offer.retailer === 'Pague Menos') checkPickupPoints(offer.fulfillmentOptions,activeBranches);
+      }
       assert.ok(prices.verifiedOffers.every(offer=>offer.priceScope===priceScope && offer.gtin===codes[0]));
       assert.ok(prices.onlineOffers.every(offer=>!String(offer.priceScope).startsWith('verified_for_')));
       for (const chain of prices.checkedRetailers) {
@@ -81,6 +95,12 @@ try {
         await call('baskets',{retailers,items,...location.input});
       assert.deepEqual(basket.results.map(x=>x.retailerId),retailers);
       for (const line of basket.results) {
+        if (line.retailerId === 'paguemenos') {
+          for (const item of line.items ?? []) checkPickupPoints(item.methods,activeBranches);
+          for (const point of line.commonPickupPoints ?? []) {
+            checkPickupPoints([{channel:'pickup-in-point',pickupPointId:point.id}],activeBranches);
+          }
+        }
         assert.notEqual(line.status,'source_failed');
         if (line.retailerId==='drogasil') {
           assert.ok(line.plan?.coverage.checkedStores>0,'Exact generics must reach branch inventory');

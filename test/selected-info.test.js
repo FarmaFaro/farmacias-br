@@ -158,3 +158,21 @@ test('medication facts explain a disputed volume and record an anonymous catalog
     assert.ok(!JSON.stringify(events).includes(row.name));
   }
 });
+
+
+test('the shopper summary cites each requested pharmacy for volume, including when only one can confirm it', () => {
+  const query = 'Marca em gotas';
+  const card = {name:'Marca gotas 15 mL', gtin:'012345678905', source:'https://a.example/frasco'};
+  const results = [
+    {retailerId:'paguemenos', results:[{query, products:[], unconfirmedProducts:[{...card, packs:[], packConflict:{labelMl:[15],quantityMl:[1.5]}}]}]},
+    {retailerId:'drogariasaopaulo', results:[{query, products:[{...card, source:'https://b.example/frasco', packs:['15 mL'],presentationSource:'https://reference.example/brand'}]}]},
+  ];
+  const reply = toolReply('info',{queries:[query],retailers:results.map(g=>g.retailerId)},{results});
+  assert.deepEqual(reply.structuredContent.results,results);
+  const text = reply.content.slice(0,-1).map(block=>block.text).join('\n');
+  assert.match(text,/Pague Menos.*título indica 15 mL.*ficha informa 1,5 mL/);
+  assert.match(text,/Drogaria São Paulo.*Embalagem publicada: 15 mL/);
+  for(const url of ['https://a.example/frasco','https://b.example/frasco']) assert.ok(text.includes(url));
+  assert.doesNotMatch(text,/reference\.example|012345678905/);
+  assert.match(text,/causa da divergência.*desconhecidas/);
+});

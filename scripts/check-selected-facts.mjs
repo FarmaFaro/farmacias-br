@@ -142,6 +142,12 @@ try {
         } else {
           const r = await client.callTool({name:'pharmacy_info',arguments:{queries,retailers,limit:10}},undefined,{timeout:180000});
           assert.ok(!r.isError);
+          if (retailers.includes('paguemenos')) {
+            const note = r.content.find(block => block.text?.includes('A causa da divergência e a embalagem entregue'));
+            assert.match(note?.text ?? '', /Pague Menos.*título indica 15 mL.*ficha informa 1,5 mL/);
+            if (retailers.includes('drogariasaopaulo')) assert.match(note.text,/Drogaria São Paulo.*Embalagem publicada: 15\s?ml/i);
+            if (!retailers.includes('drogasil')) assert.doesNotMatch(note.text,/drogasil\.com\.br/);
+          }
           data = r.structuredContent;
         }
         verify(data,retailers);

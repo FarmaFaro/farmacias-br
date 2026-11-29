@@ -99,6 +99,49 @@ export function catalogReply(name, args, data) {
   if (name === 'suggest' && !args.declinedTerm && !args.listAll) return confirmFirst(data, args.query);
   return data;
 }
+function medicationSourceNotes(data) {
+  const content = [];
+  const groups = data.retailerId ? [data] : data.results ?? [];
+  const disputedQueries = new Set();
+  for (const group of groups) {
+    for (const row of group.results ?? []) {
+      if ([...row.products ?? [], ...row.unconfirmedProducts ?? []].some(card => card.packConflict))
+        disputedQueries.add(row.query);
+    }
+  }
+  const sources = new Set();
+  const bottles = new Set();
+  for (const group of groups) {
+    for (const entry of group.results ?? []) {
+      const retailer = retailerNames[group.retailerId];
+      if (disputedQueries.has(entry.query)) {
+        for (const card of [...entry.products ?? [], ...entry.unconfirmedProducts ?? []]) {
+          if (card.packConflict) {
+            const notice = purchaseCatalogNotice({presentationIssues:[{status:'conflicting_bottle_volume', name:card.name, ...card.packConflict}]});
+            bottles.add([retailer + ' — ' + notice, card.source].filter(Boolean).join('\n'));
+          }
+        }
+        for (const card of entry.products ?? []) {
+          if (card.packConflict) continue;
+          const packs = card.packs ?? [card.pack].filter(Boolean);
+          if (packs.length) bottles.add([retailer + ' — ' + card.name + ' · Embalagem publicada: ' + packs.join(', '), card.source].filter(Boolean).join('\n'));
+        }
+        continue;
+      }
+      for (const card of entry.products ?? []) {
+        if (!card.name || !card.source || !card.presentationSource) continue;
+        sources.add(card.name + ' — [ficha da ' + retailer + '](' + card.source +
+          ') e [apresentação no catálogo da Drogasil](' + card.presentationSource + ')');
+      }
+    }
+  }
+  if (bottles.size) content.push({type:'text',text:[...bottles,
+    'Ao responder sobre o tamanho, cite a ficha de cada rede solicitada e encerre com o volume confirmado ou incerto naquela rede. A causa da divergência e a embalagem entregue pela rede com a divergência são desconhecidas.'].join('\n')});
+  if (sources.size) content.push({type:'text',text:'Fontes para a apresentação consultada:\n' +
+    [...sources].join('\n')});
+  return content;
+}
+
 // Some clients render structuredContent and some read only the text blocks.
 export function toolReply(name, args, value) {
   let data = catalogReply(name, args, Array.isArray(value) ? { retailers: value } : value);
@@ -184,17 +227,6 @@ export function toolReply(name, args, value) {
       : 'Apresente as diferenças publicadas. Para estas fichas, deixe em aberto se é a mesma caixa ou se alguma rede tem exclusividade.');
     content.push({type:'text', text:text.join('\n\n')});
   }
-  if (name === 'info') {
-    for (const group of data.retailerId ? [data] : data.results ?? []) {
-      for (const row of group.results ?? []) {
-        const disputed = [...row.products ?? [], ...row.unconfirmedProducts ?? []].filter(card => card.packConflict);
-        for (const card of disputed) {
-          const notice = purchaseCatalogNotice({presentationIssues:[{status:'conflicting_bottle_volume', name:card.name, ...card.packConflict}]});
-          content.push({type:'text', text:[retailerNames[group.retailerId] + ' — ' + notice, card.source].filter(Boolean).join('\n')});
-        }
-      }
-    }
-  }
   if (name === 'prices' && data.status === 'matched') {
     const heading = data.reference?.name ?? data.reference?.itemName;
     const lines = heading ? [heading] : [];
@@ -208,20 +240,7 @@ export function toolReply(name, args, value) {
     if (lines.length) content.push({type:'text',text:lines.join('\n') +
       '\nResponda com o nome da apresentação e os preços das redes pedidas. A ficha de referência identifica a embalagem. Use checkedRetailers para explicar consultas pendentes.'});
   }
-  if (name === 'info') {
-    const sources = [];
-    for (const group of data.retailerId ? [data] : data.results ?? []) {
-      for (const entry of group.results ?? []) {
-        for (const card of entry.products ?? []) {
-          if (!card.name || !card.source || !card.presentationSource) continue;
-          sources.push(card.name + ' — [ficha da ' + retailerNames[group.retailerId] + '](' + card.source +
-            ') e [apresentação no catálogo da Drogasil](' + card.presentationSource + ')');
-        }
-      }
-    }
-    if (sources.length) content.push({type:'text',text:'Fontes para a apresentação consultada:\n' +
-      [...new Set(sources)].join('\n')});
-  }
+  if (name === 'info') content.push(...medicationSourceNotes(data));
   content.push({type:'text', text:JSON.stringify(structuredContent)});
   return {content, structuredContent};
 }

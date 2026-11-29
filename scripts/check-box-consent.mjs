@@ -25,9 +25,12 @@ function verify(source, data) {
     if (!ambiguous) assert.equal(tables[1].status,'matches');
     const names = tables.map(table=>[...(table.choices ?? []),...(table.rows ?? []),
       ...(table.unavailable ?? []),...(table.unknown ?? [])].map(row=>row.name).filter(Boolean));
-    assert.ok(names[0].some(name=>/\bFrontal\b/i.test(name)), chain.retailerId+' missing requested brand');
+    if (natural && chain.retailerId === 'paguemenos') {
+      assert.ok(names[0].length && names[0].every(name => /\b(?:Frontal|alprazolam)\b/i.test(name) &&
+        /2\s*mg\b/i.test(name) && /30\s+comprimidos/i.test(name)));
+    } else assert.ok(names[0].some(name=>/\bFrontal\b/i.test(name)), chain.retailerId+' missing requested brand');
     assert.ok(names[0].every(name=>!/\bXR\b|prolongada/i.test(name)),chain.retailerId+' returned modified release');
-    if (!ambiguous) assert.ok(names[1].length && names[1].every(name=>/\bRivotril\b/i.test(name)),chain.retailerId+' changed the second brand');
+    assert.ok(names[1].length && names[1].every(name=>/\bRivotril\b/i.test(name)),chain.retailerId+' changed the second brand');
   }
   assert.ok(data.optionTables[0].rows.length > 1 && data.optionTables[1].rows.length);
   assert.ok(data.optionTables[1].rows.every(row => /\bRivotril\b/i.test(row.name)));

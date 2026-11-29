@@ -155,7 +155,7 @@ function catalogPackConflicts(results) {
   for (const [gtin, rows] of byBarcode) {
     if (new Set(rows.map(row => row.retailerId)).size < 2) continue;
     if (agreeOnRetailPack(rows).status !== 'presentation_unconfirmed') continue;
-    const listings = rows.map(({retailerId, name, productUrl}) => ({retailerId, name, productUrl}));
+    const listings = rows.map(({retailerId, name, productUrl, activeIngredients}) => ({retailerId, name, productUrl, activeIngredients}));
     conflicts.push({gtin, status:'presentation_unconfirmed', listings});
   }
   return conflicts;
@@ -205,7 +205,7 @@ export async function searchCatalog(args, sources = providers, clarify = nameCho
     }
   }));
   const conflicts = ids.length > 1 ? catalogPackConflicts(results) : [];
-  return { page, limitPerRetailer: limit, results, ...(conflicts.length && {presentationConflicts:conflicts}) };
+  return { page, limitPerRetailer: limit, results, ...(conflicts.length ? {presentationConflicts:conflicts} : {}) };
 }
 
 export async function getProduct(args, sources = providers) {

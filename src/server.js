@@ -161,9 +161,9 @@ export function toolReply(name, args, value) {
     content.push({type:'text', text:instructions});
   }
   if (name === 'search' && data.presentationConflicts?.length) {
-    const text = ['As fichas abaixo divergem sobre a apresentação. A equivalência entre elas está a confirmar.'];
+    const text = ['Confira os nomes, as apresentações e os princípios ativos descritos por cada rede. A equivalência entre elas está a confirmar.'];
     for (const conflict of data.presentationConflicts) {
-      text.push(conflict.listings.map(row => retailerNames[row.retailerId] + ' — ' + row.name).join('\n'));
+      text.push(conflict.listings.map(row => [retailerNames[row.retailerId] + ' — ' + row.name, row.activeIngredients?.join(', ')].filter(Boolean).join(' · ')).join('\n'));
     }
     text.push('Apresente as descrições por rede. Para afirmar exclusividade, é preciso confirmar a apresentação nas demais redes consultadas.');
     content.push({type:'text', text:text.join('\n\n')});

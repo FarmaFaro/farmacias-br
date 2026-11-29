@@ -348,7 +348,8 @@ export function shoppingReply(response) {
   if (!awaitingPack && outcomes.some(row => row.fixedStore)) {
     guidance.fixedStoreGuidance = 'A consulta à filial escolhida terminou. Responda agora sobre essa filial e encerre o turno. Verifique outra loja apenas se a pessoa solicitar essa busca. Não faça outra chamada para procurar uma alternativa por iniciativa própria. Use o nome e endereço em fixedStore.branch. Para offered, diga “Segundo o site, dá para retirar a quantidade pedida nessa loja”. Para not_offered, diga que o site não ofereceu retirada nessa loja. Para unconfirmed ou lookup_failed, informe que a retirada ficou sem confirmação. Se faltarem distâncias, limite a afirmação de proximidade às lojas com distância conhecida.';
   }
-  if (!awaitingPack && !wider && data.results && data.coverage && outcomes.some(row => localCoverage(row)?.allZero) &&
+  if (!awaitingPack && !wider && data.coverage && outcomes.every(row => retailerNames[row.retailerId]) &&
+      outcomes.some(row => localCoverage(row)?.allZero) &&
       !outcomes.some(row => row.fixedStore || row.fixedBranchId)) {
     guidance.retailerGuidance = localRangeGuidance(outcomes, data.coverage.canExpand);
   } else if (!awaitingPack && !wider && data.checkedRetailers && data.scope === 'whole_basket_per_retailer') {
@@ -433,7 +434,7 @@ export function createServer(monitor = null) {
       const response = toolReply(name,args,value);
       const referenceEvidence = name === 'compare' && (value.results ?? [value]).some(row =>
         referenceChoiceTables(row).length || unverifiedEquivalents(row).length || (row.tables ?? [row]).some(t=>t.registeredPresentation));
-      const localRange = name === 'compare' && value.results?.some(row => localCoverage(row)?.allZero);
+      const localRange = name === 'compare' && (value.results ?? [value]).some(row => localCoverage(row)?.allZero);
       return referenceEvidence || localRange || value.expandedSearch || value.purchase?.expandedSearch ? shoppingReply(response) : response;
     });
   }

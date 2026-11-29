@@ -154,3 +154,15 @@ test('pickup eligibility applies to all selected retailers and preserves their p
   assert.equal(result.results[1].purchase.coverage.canExpand,false);
   assert.equal(zero.canExpand,true);
 });
+
+test('a single partner publishes its consent flag at the same level as a multi-chain selection',async()=>{
+  const zero={allZero:true,stockUnknown:false,checkedStores:30,radiusKm:3,canExpand:true};
+  for (const retailer of ids.slice(1)) {
+    const f=fixtures(()=>({status:'matches',products:[],purchase:{coverage:zero}}));
+    const single=await comparePresentations({...options,...location,retailer},f);
+    assert.deepEqual(single.coverage,zero);
+    const grouped=await comparePresentations({...options,...location,retailers:[retailer]},f);
+    assert.deepEqual(grouped.results[0],single);
+    assert.deepEqual(grouped.coverage,single.coverage);
+  }
+});

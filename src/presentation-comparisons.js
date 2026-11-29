@@ -75,7 +75,9 @@ export async function compareSelection(args, {sources=providers, comparePartner=
       if (!ref.query) return {retailerId:id, ...ref, products:[]};
       const input = {...options, retailer:id, query:ref.query, expandSearch};
       const result = id === 'drogasil' ? await sources[id].compare(input) : await comparePartner(input, sources[id]);
-      return { ...result, retailerId:id };
+      return { ...result, retailerId:id,
+        ...(!result.coverage && result.purchase?.coverage && {coverage:result.purchase.coverage}),
+        ...(!result.expandedSearch && result.purchase?.expandedSearch && {expandedSearch:result.purchase.expandedSearch}) };
     } catch { return {retailerId:id, status:'source_failed', products:[]}; }
   }
   const multi = ids.length > 1;

@@ -334,7 +334,11 @@ export function shoppingReply(response) {
   if (outcomes.some(row => row.tables?.some(t => t.status === 'requested_brand_not_found'))) {
     guidance.manufacturerGuidance = 'Diga “Não encontrei essa apresentação do fabricante no catálogo consultado”. Preserve a preferência nesse item. Use a URL apenas como link da fonte.';
   }
-  if ((!completePlan && awaitingPack) || outcomes.some(row => row.tables?.some(needsPresentationChoice))) guidance.presentationGuidance = presentationGuidance;
+  const otherPackChoices = outcomes.some(row => row.tables?.some(needsPresentationChoice));
+  if (!completePlan && (awaitingPack || otherPackChoices)) guidance.presentationGuidance = presentationGuidance;
+  if (completePlan && otherPackChoices) {
+    guidance.otherRetailerChoices = 'O plano confirmado atende a cesta inteira. Na rede com várias apresentações, deixe a escolha em aberto. Apresente o plano agora e aguarde a pessoa escolher se quiser comparar outra caixa.';
+  }
   if (awaitingPack) guidance.referencePresentationGuidance = 'Apresentações documentadas no catálogo de referência da Drogasil: ' +
     referenceChoices.join('. ') + '. Nesta etapa, a disponibilidade dessas apresentações na rede indicada está em aberto. ' +
     (completePlan ? 'Mostre primeiro o plano completo confirmado. Ofereça esclarecer a apresentação na outra rede se a pessoa quiser compará-la.' :

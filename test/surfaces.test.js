@@ -311,6 +311,17 @@ test('reference-only choices survive a fixed-store lookup and a partial cross-ch
     const reply = shoppingReply(toolReply('plan_purchase',{},input));
     assert.equal(reply.structuredContent.nextAction,complete ? 'answer_with_plan' : 'clarify_presentation');
     assert.equal(reply.structuredContent.referencePresentationQuestion, complete ? undefined : question);
+    const alternatives = {...table, referenceCatalog:undefined, choices:names.map(name=>({name}))};
+    const other = {...input, results:[{retailerId:'paguemenos',tables:[alternatives]},input.results[1]]};
+    const observed = shoppingReply(toolReply('plan_purchase',{},other));
+    if (complete) {
+      assert.equal(observed.structuredContent.nextAction,'answer_with_plan');
+      assert.equal(observed.structuredContent.presentationGuidance,undefined);
+      assert.match(observed.content[0].text,/deixe a escolha em aberto/);
+    } else {
+      assert.ok(observed.structuredContent.presentationGuidance);
+      assert.equal(observed.structuredContent.otherRetailerChoices,undefined);
+    }
     assert.equal(reply.structuredContent.crossRetailerPlans,trip);
     assert.match(reply.content[0].text,/Filial da Estação/);
     assert.match(reply.content[0].text,/Outro medicamento/);

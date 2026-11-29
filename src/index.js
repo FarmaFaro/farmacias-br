@@ -9,7 +9,7 @@ import { alternativeNames } from 'drogasil-cli/medication-catalog';
 import { compareRetailPrices, readSnapshot } from 'drogasil-cli';
 import { snapshotFieldsSchema, snapshotQueriesSchema } from 'drogasil-cli/mcp-tools';
 import { providers } from './providers.js';
-import { nameChoices, choiceFollowup, clarifyLookup } from './name-choices.js';
+import { nameChoices, choiceFollowup, clarifyLookup, retailerQuestion } from './name-choices.js';
 import { startSnapshots } from './snapshot-scopes.js';
 
 export const retailerIds = Object.keys(providers);
@@ -77,8 +77,9 @@ export const schemas = {
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
-  prices: optionalLocation({ query, retailer: retailer.optional().describe('Retailer owning the numeric SKU in query'),
-    includeGenerics: z.boolean().default(false), retailers: selection.optional() }),
+  prices: optionalLocation({ query, retailer: retailer.optional().describe('One target retailer for a name, or the retailer owning a supplied numeric SKU'),
+    includeGenerics: z.boolean().default(false), retailers: selection.optional() })
+    .refine(v => !v.retailer || !v.retailers || /^\d+$/.test(v.query), 'Para um nome, selecione uma rede ou uma lista de redes'),
 };
 const stockEvidence = { drogasil: 'branch_quantity', paguemenos: 'fulfillment_quote',
   drogariasaopaulo: 'fulfillment_quote' };
@@ -246,24 +247,28 @@ export async function getStock(args, sources = providers) {
 }
 
 export async function comparePrices(args, { compare = compareRetailPrices, sources = providers } = {}) {
-  const { query, zipcode, coordinates, retailer, retailers = retailerIds, includeGenerics } = schemas.prices.parse(args);
+  const { query, zipcode, coordinates, retailer, retailers:selection, includeGenerics } = schemas.prices.parse(args);
+  const numeric = /^\d+$/.test(query);
+  const retailers = selection ?? (retailer && !numeric ? [retailer] : retailerIds);
+  const localCode = numeric && (retailer !== undefined || !validGtin(query));
   let reference = query;
-  if (retailer) {
-    const product = await getProduct({ retailer, sku: query }, sources);
+  if (localCode) {
+    const owner = retailer ?? (retailers.length === 1 ? retailers[0] : null);
+    if (!owner) return {status:'requires_retailer', retailers, question:retailerQuestion};
+    const product = await getProduct({ retailer:owner, sku:query }, sources);
     if (!product.products.length) return product;
-    const codes = [...new Set(product.products.map(row => row.gtin).filter(Boolean))];
-    if (codes.length !== 1) return { status: 'unconfirmed_gtin', reference: product };
+    const codes = [...new Set(product.products.map(row => row.gtin))];
+    if (codes.length !== 1 || !validGtin(codes[0])) return { status: 'unconfirmed_gtin', reference: product };
     reference = codes[0];
   }
-  const named = !retailer && !/^\d+$/.test(query);
   let result;
   try {
     result = await compare(reference, { zipcode, coordinates, retailers: retailers.filter(id=>id!=='drogasil').map(id=>sources[id]), includeDrogasil:retailers.includes('drogasil'), includeGenerics });
   } catch (error) {
-    if (!named) throw error;
+    if (numeric) throw error;
     result = { status: 'source_failed', issues: [{ retailer: 'Drogasil', status: 'reference_lookup_failed' }] };
   }
-  if (!named || !['source_failed','no_reference'].includes(result.status)) return result;
+  if (numeric || !['source_failed','no_reference'].includes(result.status)) return result;
 
   // Other catalogs may list a presentation missing from the primary catalog.
   // A search hit is only a candidate until the user identifies the pack.
@@ -283,7 +288,7 @@ export async function medicationInfo(args, sources = providers) {
   if (!input.retailers) return retailerInfo(input, sources[input.retailer], nationalInfo);
   if (input.retailers.length > 1 && input.queries.some(term => /^\d+$/.test(term))) {
     return {status:'requires_retailer', retailers:input.retailers,
-      question:'De qual farmácia é o produto que você indicou pelo código? Também posso procurar pelo nome nas redes escolhidas.'};
+      question:retailerQuestion};
   }
 
   const results = await Promise.all(input.retailers.map(async retailer => {
@@ -368,7 +373,7 @@ export async function request(operation, input) {
   if (!Object.hasOwn(operations, operation)) throw new TypeError('Operação desconhecida');
   const args = schemas[operation].parse(input);
   if (['prices','compare','info'].includes(operation)) {
-    const scope = operation === 'prices' || args.retailers || (operation === 'compare' && !args.retailer) ? {retailers:args.retailers ?? retailerIds} : {retailer:args.retailer};
+    const scope = args.retailers || !args.retailer ? {retailers:args.retailers ?? retailerIds} : {retailer:args.retailer};
     const pending = await clarifyLookup('pharmacy_' + operation, args, scope);
     if (pending) return pending;
   }

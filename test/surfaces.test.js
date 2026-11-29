@@ -150,6 +150,20 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
       }
       assert.deepEqual(tools.find(t=>t.name==='compare_pharmacy_prices').inputSchema,
         tools.find(t=>t.name==='pharmacy_prices').inputSchema);
+      for (const [name, extra] of [
+        ['pharmacy_info',{queries:['41283']}],
+        ['pharmacy_compare',{query:'41283',includeGenerics:false}],
+        ['plan_purchase',{items:[{query:'41283'}],origin:{latitude:0,longitude:0}}],
+        ['pharmacy_prices',{query:'41283'}],
+        ['compare_pharmacy_prices',{query:'41283'}],
+      ]) {
+        const result = await client.callTool({name,arguments:{retailers:active,...extra}});
+        assert.equal(result.isError,undefined,name);
+        assert.equal(result.structuredContent.status,'requires_retailer',name);
+        assert.equal(result.content[0].text,result.structuredContent.question);
+        assert.match(result.content[0].text,/qual farmácia/i);
+        assert.doesNotMatch(result.content[0].text,/41283|c[oó]digo|SKU|GTIN|EAN/i);
+      }
       const twoOrigins = await client.callTool({name:'compare_pharmacy_prices',
         arguments:{query:'Exemplo',zipcode:'01001000',coordinates:{latitude:0,longitude:0}}});
       assert.ok(twoOrigins.isError);
@@ -399,4 +413,26 @@ test('a single verified pack gets one nearest pickup in the default answer, reta
   }
   assert.equal(render({...data,storeScope:'fixed_branch'}).suggestedPickupReply,undefined);
   assert.equal(render({...data,quoteStatus:'partial'}).suggestedPickupReply,undefined);
+});
+
+test('factual and shopping explanations describe the pack and cite the sources without repeating identifiers', () => {
+  const query = '41283';
+  const product = {sku:query,gtin:'7899547543766',name:'Marca em gotas 10 mg/mL 20 mL',
+    source:'https://example.com/loja',presentationSource:'https://example.com/referencia'};
+  const group = {retailerId:'paguemenos',results:[{query,products:[product]}]};
+  for (const data of [group,{results:[group]}]) {
+    const result = toolReply('info',{},data);
+    for (const key of ['name','source','presentationSource']) assert.ok(result.content[0].text.includes(product[key]));
+    assert.doesNotMatch(result.content[0].text,/41283|7899547543766|c[oó]digo|SKU|GTIN|EAN/i);
+    assert.deepEqual(JSON.parse(result.content.at(-1).text),data);
+  }
+  for (const table of [
+    {query,status:'no_match',requestedBrand:{name:'Marca',status:'no_exact_catalog_match'}},
+    {query,status:'choose_reference',referenceCatalog:'drogasil',presentationChoices:[product.name]},
+  ]) {
+    const response = shoppingReply(toolReply('compare',{}, {retailerId:'paguemenos',...table}));
+    assert.match(response.content[0].text,/Marca/);
+    assert.doesNotMatch(response.content[0].text,/41283/);
+    assert.equal(response.structuredContent.query,query);
+  }
 });

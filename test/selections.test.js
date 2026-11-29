@@ -62,3 +62,40 @@ test('an available basket without prices verified at the requested location stay
   assert.equal(result.results[0].priceScope,'unconfirmed');
   assert.deepEqual(result.rankedProductSubtotals,[]);
 });
+
+test('price questions use the named retailer or ask which pharmacy owns a local selection', async () => {
+  const name = 'Paracetamol 750 mg 20 comprimidos';
+  const local = '41283';
+  const calls = [];
+  const sources = Object.fromEntries(retailerIds.map(id => [id, {
+    name:id, product:async sku => {
+      calls.push([id,sku]);
+      return [{sku,gtin,name}];
+    },
+  }]));
+  const compare = async (reference, options) => {
+    calls.push([reference, options.retailers.map(source => source.name), options.includeDrogasil]);
+    return {status:'matched'};
+  };
+  for (const retailers of [undefined,['paguemenos','drogariasaopaulo']]) {
+    const result = await comparePrices({query:local,retailers},{sources,compare});
+    assert.equal(result.status,'requires_retailer');
+    assert.match(result.question,/qual farmácia/i);
+    assert.doesNotMatch(result.question,/41283|c[oó]digo|SKU|GTIN|EAN/i);
+    assert.deepEqual(calls,[]);
+  }
+  for (const id of retailerIds) {
+    const targets = id === 'drogasil' ? [] : [id];
+    await comparePrices({query:local,retailers:[id]},{sources,compare});
+    assert.deepEqual(calls.splice(0),[[id,local],[gtin,targets,id === 'drogasil']]);
+    await comparePrices({query:name,retailer:id},{sources,compare});
+    assert.deepEqual(calls.splice(0),[[name,targets,id === 'drogasil']]);
+  }
+  await comparePrices({query:local,retailer:'drogasil',retailers:['paguemenos']},{sources,compare});
+  assert.deepEqual(calls,[['drogasil',local],[gtin,['paguemenos'],false]]);
+  for (const codes of [[null],['12345'],[gtin,null],[gtin,'7891058002602']]) {
+    sources.paguemenos.product = async sku => codes.map(gtin => ({sku,gtin,name}));
+    const result = await comparePrices({query:local,retailer:'paguemenos'},{sources,compare:assert.fail});
+    assert.equal(result.status,'unconfirmed_gtin');
+  }
+});

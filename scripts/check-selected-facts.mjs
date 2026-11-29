@@ -99,9 +99,11 @@ try {
   await client.connect(transport);
   for (const id of ids) {
     const bin = fileURLToPath(new URL('../node_modules/.bin/'+id,import.meta.url));
+    // The fourth pack is a comparison between the two partner listings.
+    const standaloneQueries = id === 'drogasil' ? queries.slice(0,3) : queries;
     let stdout;
     try {
-      ({stdout} = await run(process.execPath,[bin,'info',...queries],{timeout:180000,maxBuffer:4*1024*1024}));
+      ({stdout} = await run(process.execPath,[bin,'info',...standaloneQueries],{timeout:180000,maxBuffer:4*1024*1024}));
       assert.notEqual(id,'drogariasaopaulo','expected a partial match on manufacturer');
     } catch (error) {
       if (id !== 'drogariasaopaulo' || error.code !== 2) throw error;

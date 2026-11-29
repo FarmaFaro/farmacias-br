@@ -1,6 +1,6 @@
 {
   "name": "farmacias-br",
-  "version": "0.5.74",
+  "version": "0.5.75",
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -11,7 +11,7 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@sentry/core": "10.78.0",
-    "drogariasaopaulo-cli": "https://codeload.github.com/godely/drogariasaopaulo-cli/tar.gz/258f13d1ddf5783751a271be3e8bd35cdf9682ad",
+    "drogariasaopaulo-cli": "https://codeload.github.com/godely/drogariasaopaulo-cli/tar.gz/cb972660428a2c137d3ff4465373cc3b12fafccf",
     "drogasil-cli": "https://codeload.github.com/godely/drogasil-cli/tar.gz/c11b41f9b7317808a9b5f661cb060e71b37e9114",
     "paguemenos-cli": "https://codeload.github.com/godely/paguemenos-cli/tar.gz/5ba8e164c110b684fa21905dee3aa2f642180675",
     "zod": "^4.0.0"

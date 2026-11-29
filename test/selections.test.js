@@ -99,3 +99,61 @@ test('price questions use the named retailer or ask which pharmacy owns a local 
     assert.equal(result.status,'unconfirmed_gtin');
   }
 });
+
+test('a conflicting barcode leaves the basket open for clarification in either retailer order',async () => {
+  const providers = ['paguemenos','drogariasaopaulo'];
+  const calls = [];
+  const sources = Object.fromEntries(providers.map((id,i)=>[id,{
+    byGtin:async()=>[{gtin,name:'Exemplo 2 mg '+(i ? 30 : 20)+' comprimidos',sku:'44',sellerId:'1'}],
+    basket:async()=>{calls.push(id);return []},
+  }]));
+  for (const retailers of [providers,[...providers].reverse()]) {
+    const result=await compareBaskets({items:[{gtin,quantity:1}],retailers,zipcode},sources);
+    assert.deepEqual(result.rankedProductSubtotals,[]);
+    for (const group of result.results) {
+      assert.equal(group.pending[0].status,'presentation_unconfirmed');
+      assert.equal(group.pending[0].candidates.length,2);
+      assert.match(group.pending[0].question,/qual delas/i);
+    }
+  }
+  assert.deepEqual(calls,[]);
+});
+
+test('a chosen pharmacy pack reaches the price comparison with its name, quantity and retailer',async () => {
+  const selected={sku:'42',gtin,name:'Exemplo 2 mg 20 comprimidos',facts:{Quantidade:['20 unidades']}};
+  const sources={paguemenos:{name:'Pague Menos',product:async()=>[selected]},drogariasaopaulo:{name:'Drogaria São Paulo'}};
+  const args={query:'42',retailer:'paguemenos',retailers:['drogariasaopaulo']};
+  await comparePrices(args,{sources,compare:async (q,options)=>{
+    assert.equal(q,gtin);
+    assert.equal(options.referenceProduct.name,selected.name);
+    assert.deepEqual(options.referenceProduct.facts,selected.facts);
+    assert.equal(options.referenceProduct.retailer,'Pague Menos');
+    assert.deepEqual(options.retailers,[sources.drogariasaopaulo]);
+    return {status:'matched'};
+  }});
+  sources.paguemenos.product=async()=>[selected,{...selected,name:'Exemplo 2 mg 30 comprimidos',facts:{}}];
+  assert.equal((await comparePrices(args,{sources,compare:assert.fail})).status,'presentation_unconfirmed');
+});
+
+test('a shopper can choose one of the disputed basket packs and refresh it by retailer and product',async () => {
+  const ids=['paguemenos','drogariasaopaulo'];
+  const row={sku:'44',gtin,name:'Exemplo 2 mg 20 comprimidos',sellerId:'1',currentPrice:10};
+  const other={...row,name:'Exemplo 2 mg 30 comprimidos'};
+  const calls=[];
+  const sources=Object.fromEntries(ids.map((id,i)=>[id,{
+    byGtin:async()=>[i ? other : row], product:async()=>[i ? other : row],
+    basket:async lines=>{calls.push(id);return [{...row,requestedQuantity:lines[0].quantity,priceScope:'verified_for_cep',
+      localStatus:'available',methods:[]}];},
+  }]));
+  const args={items:[{gtin,quantity:2,selectedPack:{retailer:ids[0],sku:'44'}}],retailers:ids,zipcode};
+  assert.deepEqual(schemas.baskets.parse(args),args);
+  assert.equal(schemas.baskets.safeParse({...args,retailers:[ids[1]]}).success,false);
+  const chosen=await compareBaskets(args,sources);
+  assert.deepEqual(calls,[ids[0]]);
+  assert.equal(chosen.results[0].status,'fulfillable');
+  assert.equal(chosen.results[1].pending[0].status,'no_verified_pack');
+  sources.paguemenos.byGtin=async()=>[];
+  const refreshed=await compareBaskets(args,sources);
+  assert.ok(refreshed.results.every(group=>group.pending[0].status==='selected_pack_unavailable'));
+  assert.deepEqual(calls,[ids[0]]);
+});

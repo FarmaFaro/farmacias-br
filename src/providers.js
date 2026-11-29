@@ -12,7 +12,7 @@ function catalogRow(hit) {
   return {
     retailer: 'Drogasil', sku: String(hit.sku), gtin: hit.eanCode ? String(hit.eanCode) : null,
     name: hit.name, brand: hit.brand, type: info.type, pack: info.pack, facts: hit.details ?? {},
-    dosageForm:hit.filters?.['Forma farmacêutica'],
+    dosageForm:hit.filters?.['Forma farmacêutica'], administrationRoute:hit.filters?.['Via de administração'],
     productUrl: validLink?.origin === 'https://www.drogasil.com.br' ? validLink.href : null,
     currentPrice: info.referencePriceBRL ?? null, listPrice: null, currency: 'BRL', inStock: null,
     priceScope: 'catalog_reference', observedAt: new Date().toISOString(),

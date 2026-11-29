@@ -40,6 +40,13 @@ try {
   const offers = chosen.structuredContent.onlineOffers;
   assert.equal(chosen.structuredContent.status,'matched');
   assert.deepEqual(new Set(offers.map(row=>row.retailer)),new Set(['Pague Menos','Drogaria São Paulo']));
+  const partner = offers.find(row => row.retailer === 'Pague Menos');
+  const again = await ask('pharmacy_prices',{query:partner.sku,retailer:'paguemenos',retailers});
+  const refreshed = again.structuredContent;
+  assert.equal(refreshed.reference.retailer,partner.retailer);
+  assert.equal(refreshed.reference.sku,partner.sku);
+  assert.equal(refreshed.reference.name,partner.name);
+  assert.deepEqual(new Set(refreshed.onlineOffers.map(row=>row.retailer)),new Set(offers.map(row=>row.retailer)));
   const answer = chosen.content[0].text;
   assert.match(answer,/paracetamol/i);
   assert.doesNotMatch(answer,/81128|código|\bDrogasil\b/i);

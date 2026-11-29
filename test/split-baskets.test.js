@@ -268,10 +268,11 @@ test('a limited search retains the verified partner trip in the first MCP answer
   const result = await report(lines,{
     paguemenos:subset=>partner({A:[2,'Centro'],C:[2,'Centro']},subset),
     drogariasaopaulo:subset=>partner({B:[2,'Praça'],D:[2,'Praça']},subset),
-    drogasil:subset=>({branchChoices:subset.map(({query})=>Array.from({length:28},(_,j)=>({
-      sku:query,name:query,packs:1,unitPriceBRL:10,
-      store:{id:String(j),name:'Filial '+j,quantity:1,distanceKm:1+j/10},
-    })))}),
+    drogasil:subset=>({branchChoices:subset.map(({query})=>Array.from({length:28},(_,j)=>{
+      const branch = Math.max(0,j-16);
+      return {sku:query+j,name:query,packs:1,unitPriceBRL:10,
+        store:{id:String(branch),name:'Filial '+branch,quantity:1,distanceKm:1+branch/10}};
+    }))}),
   });
   const reply=shoppingReply(toolReply('plan_purchase',{},result));
   assert.equal(reply.structuredContent.nextAction,'answer_with_plan');

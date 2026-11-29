@@ -38,7 +38,7 @@ export function basketGenericOutcomes(data, items, selectedRetailer) {
   if (!results.length || data.pendingBrands || data.nameChoice) return [];
   return items.flatMap((item, index) => item.includeGenerics === true ? [{
     item:index, query:/^\d+$/.test(item.query) ? 'Item '+(index+1) : item.query,
-    retailers:results.map(result => outcomeAtRetailer(result, item, index)),
+    retailers:results.filter(result => !item.chosenRetailer || result.retailerId === item.chosenRetailer).map(result => outcomeAtRetailer(result, item, index)),
   }] : []);
 }
 

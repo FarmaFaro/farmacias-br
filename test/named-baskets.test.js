@@ -269,3 +269,66 @@ test('the selected offer follows its retailer, original presentation and quantit
   assert.deepEqual(purchaseSchema.parse(single).items[0],{query:'Meu produto',quantity:1,selectedSku:'42',sellers:{paguemenos:'loja-a'}});
   assert.throws(()=>planArgs(['Meu produto','--sku','A=42@loja-a']),/rede/);
 });
+
+test('A2, B1 binds two items to their displayed retailer and seller through reorder and withdrawal', async () => {
+  const retailers = ['drogasil','paguemenos'];
+  const items = ['Produto A','Produto B'].map(query=>({query,quantity:2,includeGenerics:true}));
+  let price = 12, withdrawn = false;
+  const reads = [];
+  const plan = async (id,lines) => {
+    const tables = lines.map((line,i) => {
+      const label = String.fromCharCode(65+i);
+      if (line.excludedBySelection) return {label,status:'selected_at_other_retailer',choices:[],rows:[]};
+      reads.push([id,line.query,line.selectedSku,line.sellerId]);
+      const first = line.query === items[0].query;
+      if (id === 'drogasil') {
+        const pack = {sku:first?'41':'42',name:line.query,type:'Genérico',referencePriceBRL:7,
+          store:{id:'10',name:'Loja Drogasil',quantity:4,distanceKm:1}};
+        return {label,query:line.query,status:'matches',rows:[pack]};
+      }
+      const sku = first ? '41' : '42';
+      const offer = {sku,sellerId:'PM',name:line.query,type:'Genérico',currentPrice:price,
+        requestedQuantity:line.quantity,localStatus:'available',
+        methods:[{channel:'pickup-in-point',pickupPointId:'paguemenos01111',branch:'Loja Pague Menos',distanceKm:2}]};
+      if (withdrawn && first) return {label,status:'selected_offer_unavailable',choices:[],rows:[]};
+      return {label,query:line.query,status:'matches',choices:[offer]};
+    });
+    if (id === 'drogasil') return {tables};
+    if (lines.length === 1 && tables[0].choices?.length) return {planningScope:'one_pack_alternatives',products:tables[0].choices,tables};
+    return {status:'choose_products',tables};
+  };
+  const args={retailers,items,origin};
+  const initial=await planSelectedBaskets(args,{plan});
+  const previous = initial.optionTables;
+  assert.deepEqual(previous.map(t=>t.rows.map(r=>r.option)),[['A1','A2'],['B1','B2']]);
+  const chosen = ['A2','B1'].map((code,i)=>{
+    const row = previous[i].rows.find(r=>r.option===code);
+    return {...items[i],chosenRetailer:row.retailerId,selectedSkus:{[row.retailerId]:row.sku},
+      ...(row.sellerId && {sellers:{[row.retailerId]:row.sellerId}})};
+  });
+  const refresh = purchaseSchema.parse({...args,items:chosen});
+  price=4;
+  assert.equal((await planSelectedBaskets(args,{plan})).optionTables[0].rows[0].retailerId,'paguemenos');
+  reads.length=0;
+  const result=await planSelectedBaskets(refresh,{plan,clarify:assert.fail,resolve:assert.fail});
+  assert.deepEqual(result.optionTables.map(t=>t.rows.map(r=>[r.retailerId,r.sku,r.sellerId])),
+    [[['paguemenos','41','PM']],[['drogasil','42',undefined]]]);
+  for (const [id,query,sku,seller] of reads) {
+    assert.equal(id,query===items[0].query?'paguemenos':'drogasil');
+    assert.equal(sku,id==='paguemenos'?'41':'42');
+    assert.equal(seller,id==='paguemenos'?'PM':undefined);
+  }
+  assert.equal(result.crossRetailerPlans.plans[0].totalBRL,22);
+  withdrawn=true;
+  const missing=await planSelectedBaskets(refresh,{plan});
+  assert.deepEqual(missing.optionTables[0].rows,[]);
+  assert.equal(missing.crossRetailerPlans.partialBasket.filledCount,1);
+  assert.deepEqual(missing.crossRetailerPlans.partialBasket.plans[0].unfilled[0].outcomes.map(r=>r.reason),
+    ['selected_at_other_retailer','selected_offer_unavailable']);
+  const only=await planSelectedBaskets({...refresh,items:[chosen[1]]},{plan});
+  assert.deepEqual(only.checkedRetailers,['drogasil']);
+  assert.deepEqual(only.requestedRetailers,retailers);
+  assert.equal(purchaseSchema.safeParse({...args,items:[{...items[0],chosenRetailer:'drogasil'}]}).success,false);
+  const cli = planArgs(['Produto A','--retailers','drogasil,paguemenos','--offer','A=paguemenos:41@PM','--lat','-13','--lon','-44']);
+  assert.deepEqual(purchaseSchema.parse(cli).items[0],{query:'Produto A',quantity:1,selectedSkus:{paguemenos:'41'},chosenRetailer:'paguemenos',sellers:{paguemenos:'PM'}});
+});

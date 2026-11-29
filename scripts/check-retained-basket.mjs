@@ -18,7 +18,7 @@ function verifySplit(result) {
   assert.deepEqual(result.completeRetailers, [], 'Uma só rede passou a atender a cesta');
   const missed = [result.results[0].tables[1], result.results[1].tables[0]];
   for (const table of missed) {
-    assert.ok(['no_match','no_reference','no_stock'].includes(table.status),
+    assert.ok(['no_match','no_reference','no_stock','selected_at_other_retailer'].includes(table.status),
       'Ausência da opção não verificada: ' + table.status);
   }
   for (const plan of result.crossRetailerPlans.plans) {
@@ -44,7 +44,7 @@ function verifySplit(result) {
 }
 
 function chosenProducts(result) {
-  assert.deepEqual(result.checkedRetailers,retailers);
+  assert.deepEqual(result.requestedRetailers ?? result.checkedRetailers,retailers);
   const plan = result.crossRetailerPlans?.plans?.[0];
   assert.ok(plan, 'A consulta atual precisa oferecer retirada para ambas as apresentações');
   if (splitPickup) verifySplit(result);
@@ -80,11 +80,15 @@ try {
     const chosen = chosenProducts(result);
     const retained = items.map((line,i) => {
       const {retailer,sku,seller} = chosen[i];
-      return {...line,selectedSkus:{[retailer]:sku},...(seller && {sellers:{[retailer]:seller}})};
+      const row = result.optionTables[i].rows.find(r => r.retailerId === retailer && String(r.sku) === String(sku) && r.sellerId === seller);
+      assert.match(row?.option ?? '',/^[A-Z]+[1-9]\d*$/);
+      return {...line,chosenRetailer:row.retailerId,selectedSkus:{[retailer]:row.sku},...(seller && {sellers:{[retailer]:seller}})};
     });
     const refreshed = await lookup(retained);
     assert.deepEqual(chosenProducts(refreshed),chosen);
     for (const [i,choice] of chosen.entries()) {
+      assert.deepEqual(refreshed.optionTables[i].rows.map(row=>[row.retailerId,row.sku,row.sellerId]),
+        [[choice.retailer,String(choice.sku),choice.seller]]);
       const table = refreshed.results.find(r=>r.retailerId===choice.retailer).tables[i];
       const options = table.choices ?? table.rows;
       assert.ok(options?.length && options.every(p=>String(p.sku)===String(choice.sku)));

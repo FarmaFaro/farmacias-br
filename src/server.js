@@ -299,6 +299,10 @@ export function shoppingReply(response) {
   const data = response.structuredContent;
   if (!data) return response;
   const guidance = {};
+  if (data.optionTables?.some(t => t.rows.length > 1) ||
+      (data.optionTables?.length > 1 && data.optionTables.some(t => t.rows.length))) {
+    guidance.optionGuidance = 'Para cada medicamento, use os códigos de optionTables exatamente como vieram. Mostre rede, filial, distância, tipo, preço e a quantidade física quando informada. Uma cotação de retirada confirma apenas as embalagens pedidas. Onde closestConfirmed for false, a filial mais próxima ficou sem confirmação.';
+  }
   const wider = data.expandedSearch ?? data.purchase?.expandedSearch;
   if (wider) guidance.expandedGuidance = expandedGuidance(wider);
   const outcomes = data.results ?? [data];

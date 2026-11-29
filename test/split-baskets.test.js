@@ -282,3 +282,49 @@ test('a limited search retains the verified partner trip in the first MCP answer
   assert.match(text,/combinações ficaram sem avaliação/);
   assert.doesNotMatch(text,/retirada ficaram sem confirmação/);
 });
+
+test('a retailer outage preserves confirmed baskets across every selected group', async t => {
+  const {shoppingReply, toolReply} = await import('../src/server.js');
+  const {observations} = await import('../src/monitoring.js');
+  const basket = items.slice(0, 2);
+  const prices = {drogasil:5, paguemenos:6, drogariasaopaulo:7};
+  const groups = [ ...ids.map(id => [id]), ...ids.map(id => ids.filter(other => other !== id)), ids ];
+
+  for (const selected of groups) {
+    for (const offline of groups.filter(group => group.every(id => selected.includes(id)))) {
+      await t.test(selected.join('+') + ' with outage at ' + offline.join('+'), async () => {
+        const available = selected.filter(id => !offline.includes(id));
+        const calls = new Set();
+        const providers = Object.fromEntries(ids.map(id => [id, subset => {
+          calls.add(id);
+          if (offline.includes(id)) throw Error('Provider unavailable');
+          const price = prices[id];
+          return id === 'drogasil'
+            ? {...drug({A:price, B:price}, subset), status:'complete'}
+            : {...partner({A:[price,'Centro'], B:[price,'Centro']}, subset), status:'fulfillable'};
+        }]));
+        const args = {retailers:selected, origin, items:basket};
+        const result = await report(basket, providers, selected);
+        const reply = shoppingReply(toolReply('plan_purchase', args, result)).structuredContent;
+        assert.deepEqual(calls, new Set(selected));
+        assert.deepEqual(new Set(reply.results.filter(row => row.status === 'source_failed').map(row => row.retailerId)), new Set(offline));
+        assert.deepEqual(new Set(reply.completeRetailers), new Set(available));
+        assert.equal(reply.coverage.canExpand, false);
+        const failures = observations('plan_purchase', args, result).filter(row => offline.includes(row.retailer));
+        assert.deepEqual(new Set(failures.map(row => row.retailer)), new Set(offline));
+        assert.ok(failures.every(row => row.outcome === 'upstream_failure'));
+
+        if (selected.length === 1) return;
+        const plans = reply.crossRetailerPlans.plans;
+        if (!available.length) return assert.deepEqual(plans, []);
+        assert.ok(plans.length > 0);
+        for (const plan of plans) {
+          assert.ok(plan.stops.every(stop => available.includes(stop.retailerId)));
+          assert.deepEqual(plan.stops.flatMap(stop => stop.pickups.map(pick => pick.item)).sort(), [0, 1]);
+        }
+        const lowest = Math.min(...available.map(id => basket.length * prices[id]));
+        assert.equal(Math.min(...plans.map(plan => plan.totalBRL)), lowest);
+      });
+    }
+  }
+});

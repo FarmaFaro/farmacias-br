@@ -3,7 +3,7 @@ name: redes-e-precos
 description: Consulte apresentações, doses e receitas ou busque produtos, preços e estoque na Drogasil, Pague Menos e Drogaria São Paulo. Confirme nomes incompletos ou com erros de digitação.
 ---
 
-Quando a pessoa autorizar genéricos numa cesta, envie cada preferência em `plan_purchase`. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
+Quando a pessoa autorizar genéricos, envie uma única chamada a `plan_purchase` com a cesta inteira. Copie a descrição de cada item como foi pedida, inclusive “comprimidos comuns”, “sublingual” e “caixa com 30”. Mudar o CEP ou autorizar genéricos mantém essas palavras. Uma escolha de produto ou vendedor só deve ser enviada quando a pessoa a tiver feito. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
 
 Antes de a ferramenta responder, use o nome que a pessoa deu. Se for útil dizer o que vai consultar, diga apenas que vai conferir a marca e os genéricos autorizados. Só nomeie o princípio ativo ou um produto equivalente depois que o catálogo o identificar para essa marca e apresentação.
 

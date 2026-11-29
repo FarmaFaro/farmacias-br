@@ -30,9 +30,10 @@ const origin = z.union([
   z.strictObject({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180)}),
 ]);
 const item = z.object({
-  query:z.string().trim().min(1), quantity:z.number().int().positive().optional(),
+  query:z.string().trim().min(1).describe('Copy this item as worded by the shopper, including form, release, dose and box size. Keep those words on a change of location or generic consent.'),
+  quantity:z.number().int().positive().optional(),
   selectedSku:sku.optional(), selectedSkus:z.partialRecord(retailerId,sku).optional()
-    .describe('Local SKU by retailer for preferences retained from an earlier result.'),
+    .describe('Previously selected by the shopper at that retailer. Generic consent or a candidate returned by the catalog is not a selection.'),
   sellers:z.partialRecord(z.enum(['paguemenos','drogariasaopaulo']), z.string().trim().min(1).max(100)).optional()
     .describe('Seller of the previously chosen offer, keyed by its retailer.'),
   includeGenerics:z.boolean().optional(), genericOnly:z.boolean().optional(), brand:z.string().trim().min(1).optional(),
@@ -212,7 +213,7 @@ export async function planSelectedBaskets(args, dependencies) {
 export const purchaseDescription =
   'Before the catalog responds, use only the medication names supplied by the shopper, including in progress messages. For authorized alternatives say “genéricos”. Name an ingredient or generic product only once the catalog identifies it for the requested brand and presentation. ' +
   'When referencePresentationQuestion is present, ask it with its named catalog source and wait for the pack choice. ' +
-  'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Send the names as given, including brand and presentation. This tool resolves all products and obtains the checkout quotes itself. Use genericOutcomes to report the authorized generic search for each item. Incomplete presentation evidence is a final finding for this search. A second comparison is unnecessary. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
+  'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Copy each product phrase from the shopping request, including words such as “comuns”, “sublingual” or “caixa com 30”. Changing location or generic consent keeps the original query for each item. This tool resolves all products and obtains the checkout quotes itself. Use genericOutcomes to report the authorized generic search for each item. Incomplete presentation evidence is a final finding for this search. A second comparison is unnecessary. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
   'No pharmacy named or “qualquer uma” means all three: omit retailer and retailers. Use retailer only for a chain the shopper actually chose, and retailers for a chosen group. ' +
   'Keep that scope through clarification of pack size, dose, and generic preferences. A catalog used for clarification does not set the shopping scope. ' +
   'For “na minha loja mais próxima” set store to nearest and check one directory branch per selected chain. Use fixedStore for the branch identity and pickupAtStore for the outcome. A missing pickup offer at that store does not establish zero units. Once a fixed branch is checked, answer for it and finish. Check additional branches only if the shopper asks for them. For the nearest place offering pickup omit store. ' +

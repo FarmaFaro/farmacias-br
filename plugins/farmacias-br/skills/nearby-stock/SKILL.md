@@ -3,7 +3,7 @@ name: nearby-stock
 description: Handle Drogasil medication availability and shopping baskets. Ask about generics for named brands before any lookup, then plan all pickups together.
 ---
 
-Quando a pessoa autorizar genéricos numa cesta, envie cada preferência em `plan_purchase`. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
+Quando a pessoa autorizar genéricos, envie uma única chamada a `plan_purchase` com a cesta inteira. Copie a descrição de cada item como foi pedida, inclusive “comprimidos comuns”, “sublingual” e “caixa com 30”. Mudar o CEP ou autorizar genéricos mantém essas palavras. Uma escolha de produto ou vendedor só deve ser enviada quando a pessoa a tiver feito. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
 
 Quando houver `comparisonOptions`, mostre cada oferta pelo próprio nome, preço e retirada. Com a marca encontrada, mostre-a primeiro com a própria cotação. Com a marca ausente, registre essa pendência na cesta. Um genérico com a mesma apresentação pode ser cotado separadamente. A Anvisa orienta que ele não substitui diretamente um similar prescrito. Cite a orientação em `registeredPresentation.guidanceUrl`. Para filial fixa, respeite `pickupAtStore` de cada oferta.
 

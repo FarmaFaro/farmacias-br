@@ -11,6 +11,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { z } from 'zod';
 import { createRequire } from 'node:module';
 const { version } = createRequire(import.meta.url)('../package.json');
+import {purchaseCatalogNotice} from 'drogasil-cli/retailer-workflows';
 import { registerDrogasilTools } from 'drogasil-cli/mcp-tools';
 import {purchaseDescription, purchaseSchema} from './named-baskets.js';
 import { providers, retailPartners } from './providers.js';
@@ -304,6 +305,9 @@ export function shoppingReply(response) {
     const reply = singlePickupReply(data);
     if (reply) guidance.suggestedPickupReply = reply;
   }
+  const conflicts = outcomes.flatMap(row => (row.tables ?? [row]).filter(table => table.presentationIssues?.length)
+    .map(table => [retailerNames[row.retailerId], purchaseCatalogNotice(table)].filter(Boolean).join(' — ')));
+  if (conflicts.length) guidance.packConflictGuidance = conflicts.join(' ');
   const misses = outcomes.flatMap(row => row.catalogMisses ?? []);
   const onlyCatalogMisses = outcomes.length > 0 && outcomes.every(row =>
     row.catalogMisses?.length > 0 && row.catalogMisses.length === row.tables?.length);
@@ -433,7 +437,7 @@ export function createServer(monitor = null) {
       const value = await request(name, args);
       const response = toolReply(name,args,value);
       const referenceEvidence = name === 'compare' && (value.results ?? [value]).some(row =>
-        referenceChoiceTables(row).length || unverifiedEquivalents(row).length || (row.tables ?? [row]).some(t=>t.registeredPresentation));
+        referenceChoiceTables(row).length || unverifiedEquivalents(row).length || (row.tables ?? [row]).some(t=>t.registeredPresentation || t.presentationIssues?.length));
       const localRange = name === 'compare' && (value.results ?? [value]).some(row => localCoverage(row)?.allZero);
       return referenceEvidence || localRange || value.expandedSearch || value.purchase?.expandedSearch ? shoppingReply(response) : response;
     });

@@ -101,6 +101,7 @@ export function compactPartnerAlternatives(result) {
       productUrl, priceScope, observedAt, localStatus, requestedQuantity, matchBasis,
       ...(product.manufacturer && {manufacturer:product.manufacturer}),
       ...(product.role && {role:product.role}),
+      ...(product.fulfillmentReason && {fulfillmentReason:product.fulfillmentReason}),
       ...(product.pickupVerification && {pickupVerification:product.pickupVerification}),
       ...(product.pickupAtStore && {pickupAtStore:product.pickupAtStore}),
       branchQuantity:null, closestPickupPointId:product.closestQuotedPickup?.pickupPointId ?? null, methods};

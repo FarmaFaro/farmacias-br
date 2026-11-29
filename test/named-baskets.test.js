@@ -230,11 +230,14 @@ test('shared pickup addresses retain each offer and its individual fee', () => {
   const base={localStatus:'available',requestedQuantity:1,manufacturer:'Medquímica'};
   const point={channel:'pickup-in-point',pickupPointId:'one',distanceKm:0.8,address:{street:'Centro'}};
   const products=[{...base,sku:'1',pickupVerification:{status:'incomplete',unknownPoints:1},closestQuotedPickup:point,methods:[{...point,feeBRL:2}]},
-    {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]}];
+    {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]},
+    {...base,sku:'3',localStatus:'unavailable',fulfillmentReason:'no_method_for_origin',methods:[]}];
   const row=compactPartnerAlternatives({planningScope:'one_pack_alternatives',products,tables:[{choices:products}]});
   assert.equal(row.pickupPoints.length,1);
   assert.equal(row.pickupPoints[0].distanceKm,0.8);
-  const [first,second]=row.tables[0].choices;
+  const [first,second,third]=row.tables[0].choices;
+  assert.equal(third.fulfillmentReason,'no_method_for_origin');
+  assert.equal(third.branchQuantity,null);
   assert.equal(first.manufacturer,'Medquímica');
   assert.equal(first.pickupVerification.status,'incomplete');
   assert.equal(first.closestPickupPointId,'one'); assert.equal(second.closestPickupPointId,null);

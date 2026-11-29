@@ -1,7 +1,7 @@
 // Run against current offers using two caller-supplied test origins and two
 // precisely named brand packs. Only the second item allows generic options.
 import assert from 'node:assert/strict';
-import {openShoppingClient, quoteNamedCli} from './lib/live-brand-basket.mjs';
+import {openShoppingClient, quoteMcp, quoteNamedCli} from './lib/live-brand-basket.mjs';
 
 const [originA, originB, brandA, queryA, brandB, queryB] = process.argv.slice(2);
 assert.ok([originA,originB].every(value=>/^\d{5}-?\d{3}$/.test(value)), 'Supply two test CEPs.');
@@ -29,6 +29,15 @@ try {
     const ids = retailers.filter((id,i) => mask & (1 << i));
     const scope = ids.length === 1 ? {retailer:ids[0]} : {retailers:ids};
     const args = {...scope, items, origin:{zipcode:index % 2 ? originB : originA}};
+    const beforeConsent = {...args,items:[items[0],{query:queryB}]};
+    for (const result of [await quoteMcp(client,beforeConsent),await quoteNamedCli(beforeConsent)]) {
+      assert.equal(result.status,'needs_generic_preference');
+      const pending = result.pendingBrandItems ?? result.pendingBrands;
+      assert.deepEqual(pending.map(row=>row.label),['B']);
+      assert.ok(pending[0].name.toLowerCase().includes(brandB.toLowerCase()));
+      assert.equal(result.results?.length ?? 0,0);
+      assert.equal(result.tables?.length ?? 0,0);
+    }
     const reply = await client.callTool({name:'plan_purchase',arguments:args}, undefined, {timeout:240000});
     assert.ok(!reply.isError);
     assert.ok(reply.content[0]?.text.startsWith('Genéricos para '+queryB+':'));

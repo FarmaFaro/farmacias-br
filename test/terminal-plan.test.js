@@ -2,6 +2,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runTerminalPlan} from '../bin/terminal-plan.js';
 
+test('single-retailer generic consent applies only to the pending brand line when names repeat',async()=>{
+  const args={retailer:'paguemenos',origin:{latitude:0,longitude:0},
+    items:[{query:'Marca A',includeGenerics:false},{query:'substância'},{query:'Marca A',quantity:2}]};
+  const seen=[],prompts=[];
+  const lookup=async request=>{
+    seen.push(request);
+    if (seen.length===1) return {status:'needs_generic_preference',pendingBrands:['Marca A'],
+      pendingBrandItems:[{label:'C',name:'Marca A'}]};
+    return {optionTables:[],results:[]};
+  };
+  await runTerminalPlan(args,{lookup,ask:async question=>{
+    prompts.push(question);
+    return prompts.length === 1 ? 'A' : 'C';
+  },output:{log(){},table(){}}});
+  assert.equal(prompts.length,2);
+  assert.match(prompts[0],/C \(Marca A\)/);
+  assert.equal(seen.length,2);
+  assert.deepEqual(seen[1],{...args,items:[...args.items.slice(0,2),{...args.items[2],includeGenerics:true}]});
+});
+
 test('terminal resolves A2, B1 from the previous rows and refreshes the complete basket once',async()=>{
   const args={origin:{latitude:0,longitude:0},retailers:['drogasil','paguemenos'],
     items:[{query:'Produto A',quantity:2,includeGenerics:true},{query:'Produto B',includeGenerics:false}]};

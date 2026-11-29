@@ -1,8 +1,8 @@
 import {createInterface} from 'node:readline/promises';
 import {numberedOffers, describePickupStop} from 'paguemenos-cli/pickup-plans';
+import {readGenericPreferences} from 'paguemenos-cli/runner';
 import {purchaseCatalogNotice, renderPurchase} from 'drogasil-cli/retailer-workflows';
 import {currency, itineraryText, retailerNames} from '../src/basket-display.js';
-import {tableLabel} from '../src/named-baskets.js';
 import {request} from '../src/index.js';
 
 async function terminalQuestion(question) {
@@ -97,14 +97,9 @@ export async function runTerminalPlan(args,{lookup = params=>request('plan',para
     result = await lookup(args);
   }
   if (result.status === 'needs_generic_preference') {
-    const brands = result.pendingBrands.map(b=>typeof b === 'string'
-      ? {name:b,label:tableLabel(args.items.findIndex(item=>item.query === b))} : b);
-    const labels = brands.map(b=>b.label);
-    const answer = (await ask('Quer considerar genéricos para '+brands.map(b=>b.label+' ('+b.name+')').join(', ')+'? Responda sim, não ou as letras desejadas. ')).toUpperCase();
-    if (!answer) return;
-    const yes = answer === 'SIM' ? labels : ['NÃO','NAO'].includes(answer) ? [] : answer.split(/[,\s]+/).filter(Boolean);
-    if (yes.some(label=>!labels.includes(label))) throw Error('Escolha uma das letras indicadas.');
-    args = {...args,items:args.items.map((item,i)=>labels.includes(tableLabel(i)) ? {...item,includeGenerics:yes.includes(tableLabel(i))} : item)};
+    const items = await readGenericPreferences(args.items,result.pendingBrandItems ?? result.pendingBrands,ask);
+    if (!items) return;
+    args = {...args,items};
     result = await lookup(args);
   }
   if (result.question || result.nameChoice) { output.log(result.question ?? result.nameChoice.question); return; }

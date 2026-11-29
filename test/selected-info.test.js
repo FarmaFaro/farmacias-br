@@ -141,3 +141,20 @@ test('a release conflict in the published fields survives identical titles and a
   assert.match(reply,/Liberação prolongada/);
   assert.match(reply,/Liberação imediata/);
 });
+
+
+test('medication facts explain a disputed volume and record an anonymous catalog discrepancy', async () => {
+  const retailer = 'paguemenos';
+  const queries = ['Marca'];
+  const row = {sku:'123', name:'Marca 10 mg/mL gotas 15 mL', facts:{Quantidade:['1,5 mL']}, productUrl:'https://example.com/marca'};
+  const source = {[retailer]:{facts:async () => [row]}};
+  for (const args of [{retailer,queries},{retailers:[retailer],queries}]) {
+    const value = await medicationInfo(args,source);
+    const r = toolReply('info',args,value);
+    assert.match(r.content[0].text,/Pague Menos.*título indica 15 mL.*ficha informa 1,5 mL/);
+    assert.ok(r.content[0].text.includes(row.productUrl));
+    const events = observations('pharmacy_info',args,value);
+    assert.deepEqual(events.map(e=>e.outcome),['catalog_incomplete']);
+    assert.ok(!JSON.stringify(events).includes(row.name));
+  }
+});

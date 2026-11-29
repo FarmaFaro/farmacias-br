@@ -10,7 +10,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 const run = promisify(execFile);
 const entry = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const ids = ['drogasil','paguemenos','drogariasaopaulo'];
-const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina', 'Dimorf 30 mg 60 unidades'];
+const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina', 'Dimorf 30 mg 60 unidades', 'Luftal Max em gotas 15 mL'];
 const client = new ReleaseCheckClient({name:'selected-facts-check',version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
@@ -18,11 +18,22 @@ const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)
 
 function verify(data, retailers) {
   const hasSP = retailers.includes('drogariasaopaulo');
-  assert.equal(data.status,hasSP ? 'partial' : 'checked');
+  assert.equal(data.status,hasSP || retailers.includes('paguemenos') ? 'partial' : 'checked');
   assert.deepEqual(data.results.map(x=>x.retailerId),retailers);
   for (const group of data.results) {
     assert.deepEqual(group.results.map(row=>row.query),queries);
-    const [brand, ingredient, morphine, exactPack] = group.results;
+    const [brand, ingredient, morphine, exactPack, bottle] = group.results;
+    if (group.retailerId === 'paguemenos') {
+      assert.equal(bottle.status, 'partial');
+      assert.deepEqual(bottle.products, []);
+      const disputed = bottle.unconfirmedProducts.find(card => /luftal max/i.test(card.name));
+      assert.deepEqual(disputed.packConflict, {labelMl:[15], quantityMl:[1.5]});
+      assert.deepEqual(disputed.packs, []);
+      assert.ok(disputed.source?.includes('paguemenos.com.br'));
+    } else {
+      assert.equal(bottle.status, 'matches');
+      assert.ok(bottle.products.some(card => /15\s*ml/i.test([card.pack, ...card.packs ?? []].join(' '))));
+    }
     if (group.retailerId !== 'drogasil') {
       assert.equal(exactPack.status,'matches',group.retailerId);
       assert.ok(exactPack.products.every(p => /30\s*mg\b/i.test(p.name) &&
@@ -99,8 +110,8 @@ try {
   await client.connect(transport);
   for (const id of ids) {
     const bin = fileURLToPath(new URL('../node_modules/.bin/'+id,import.meta.url));
-    // The fourth pack is a comparison between the two partner listings.
-    const standaloneQueries = id === 'drogasil' ? queries.slice(0,3) : queries;
+    // Keep the original standalone batch; the scoped checks below include the disputed bottle.
+    const standaloneQueries = id === 'drogasil' ? queries.slice(0,3) : queries.slice(0,4);
     let stdout;
     try {
       ({stdout} = await run(process.execPath,[bin,'info',...standaloneQueries],{timeout:180000,maxBuffer:4*1024*1024}));

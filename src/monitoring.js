@@ -63,7 +63,8 @@ function outcome(row = {}) {
   if (status === 'no_stock') return 'no_qualifying_stock';
   if (status === 'insufficient_stock' ||
       (row.unavailable?.length && !row.rows?.length)) return 'insufficient_stock';
-  if (incomplete.has(status)) return 'catalog_incomplete';
+  const disputedPack = offers.some(card => card?.packConflict) || row.unconfirmedProducts?.some(card => card.packConflict);
+  if (disputedPack || incomplete.has(status)) return 'catalog_incomplete';
   if (clarifications.has(status)) return 'clarification';
   if (status === 'outside_local_directory') return 'outside_coverage';
   return 'ok';

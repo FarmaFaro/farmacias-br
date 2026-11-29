@@ -32,7 +32,7 @@ export async function quoteNamedCli({items, retailer, retailers, origin}) {
   const flags = items.flatMap((line, index) => {
     assert.equal(typeof line.includeGenerics, 'boolean');
     const label = String.fromCharCode(65 + index);
-    const selections = Object.entries(line.selectedSkus ?? {}).flatMap(([id,sku]) => ['--sku',label+'='+id+':'+sku]);
+    const selections = Object.entries(line.selectedSkus ?? {}).flatMap(([id,sku]) => ['--sku',label+'='+id+':'+sku+(line.sellers?.[id] ? '@'+line.sellers[id] : '')]);
     const quantity = line.quantity === undefined ? [] : ['--quantity',label+'='+line.quantity];
     return ['--brand',label+'='+line.brand,line.includeGenerics ? '--include-generics' : '--brand-only',label,...quantity,...selections];
   });

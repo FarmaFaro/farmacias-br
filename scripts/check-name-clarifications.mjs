@@ -118,6 +118,15 @@ try {
       assert.ok(group.products.length && group.products.every(product =>
         product.activeIngredients?.some(name => /\bmorfina\b/i.test(name))), group.retailerId);
     }
+    if (retailers.includes('paguemenos') && retailers.includes('drogariasaopaulo')) {
+      const contested = yes.results.flatMap(group => group.products).filter(row =>
+        /30\s*mg.*60\s+(?:cápsulas|comprimidos)/i.test(row.name));
+      if (new Set(contested.map(row => row.gtin)).size === 1 &&
+          contested.some(row => /cápsulas/i.test(row.name)) && contested.some(row => /comprimidos/i.test(row.name))) {
+        assert.ok(yes.presentationConflicts?.some(group => group.gtin === contested[0].gtin),
+          'Divergent forms still advertised by these retailers must reach the shopper response');
+      }
+    }
     const proposed = await cli('search', 'morfi', retailers);
     assert.equal(proposed.confirmation.question, first.reply);
     const acceptedCli = await cli('search', proposed.confirmation.onYes.query, retailers);

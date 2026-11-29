@@ -29,6 +29,15 @@ try {
     const ids = retailers.filter((id,i) => mask & (1 << i));
     const scope = ids.length === 1 ? {retailer:ids[0]} : {retailers:ids};
     const args = {...scope, items, origin:{zipcode:index % 2 ? originB : originA}};
+    const unqualified = {...args, items:items.map(({query}) => ({query}))};
+    for (const result of [await quoteMcp(client,unqualified), await quoteNamedCli(unqualified)]) {
+      assert.equal(result.status,'needs_generic_preference');
+      const pending = result.pendingBrandItems ?? result.pendingBrands;
+      assert.deepEqual(pending.map(row=>row.label),['A','B']);
+      assert.ok(pending.every((row,i)=>row.name.toLowerCase().includes(items[i].brand.toLowerCase())));
+      assert.equal(result.results?.length ?? 0,0);
+      assert.equal(result.tables?.length ?? 0,0);
+    }
     const beforeConsent = {...args,items:[items[0],{query:queryB}]};
     for (const result of [await quoteMcp(client,beforeConsent),await quoteNamedCli(beforeConsent)]) {
       assert.equal(result.status,'needs_generic_preference');

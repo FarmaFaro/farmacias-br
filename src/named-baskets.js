@@ -7,7 +7,7 @@ import {providers} from './providers.js';
 import {basketGenericOutcomes} from './basket-generics.js';
 import {basketCoverage, expandedBranches} from './stock-coverage.js';
 export {basketCoverage} from './stock-coverage.js';
-import {nameChoices, choiceFollowup} from './name-choices.js';
+import {nameChoices, choiceFollowup, retailerQuestion} from './name-choices.js';
 
 const allRetailers = Object.keys(providers);
 
@@ -52,13 +52,13 @@ export const purchaseSchema = z.strictObject({
     const path=['items',i];
     if (line.genericOnly && (line.brand || line.includeGenerics===false))
       issue('Preferências de marca e genérico incompatíveis.', path);
-    if (line.selectedSku && line.selectedSkus) issue('Escolha apenas um formato de seleção de SKU.',path);
+    if (line.selectedSku && line.selectedSkus) issue('Escolha uma apresentação por item em cada farmácia.',path);
     for (const id of Object.keys(line.sellers ?? {})) {
       const single = ids.length === 1 && (line.selectedSku || /^\d+$/.test(line.query));
       if (!ids.includes(id) || !(line.selectedSkus?.[id] || single))
         issue('Vincule a oferta à apresentação escolhida na mesma rede.', [...path,'sellers',id]);
     }
-    if (Object.keys(line.selectedSkus ?? {}).some(id=>!ids.includes(id))) issue('SKU de rede fora da seleção.',path);
+    if (Object.keys(line.selectedSkus ?? {}).some(id=>!ids.includes(id))) issue('A apresentação escolhida pertence a outra farmácia.',path);
   }
 });
 
@@ -135,7 +135,7 @@ async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clar
   });
   if (ids.length > 1 && items.some(line => line.selectedSku ||
       (/^\d+$/.test(line.query) && ids.some(id => !line.selectedSkus?.[id])))) {
-    return {status:'requires_retailer', question:'De qual farmácia é esse produto?', results:[]};
+    return {status:'requires_retailer', question:retailerQuestion, results:[]};
   }
   for (const [index, line] of items.entries()) {
     if (line.selectedSku || ids.every(id => line.selectedSkus?.[id]) || /^\d+$/.test(line.query)) continue;

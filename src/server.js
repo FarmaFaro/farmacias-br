@@ -161,7 +161,12 @@ export function toolReply(name, args, value) {
     content.push({type:'text', text:instructions});
   }
   if ((name === 'search' || name === 'info') && data.presentationConflicts?.length) {
+    const conclusion = 'As fichas das redes consultadas deixam em aberto se as apresentações abaixo são a mesma caixa ou se alguma é exclusiva de uma rede.';
     const text = ['Confira os nomes, as apresentações e os princípios ativos descritos por cada rede. A equivalência entre elas está a confirmar.'];
+    if (name === 'info') {
+      structuredContent = {...structuredContent, presentationConclusion:conclusion};
+      text.unshift(conclusion);
+    }
     for (const conflict of data.presentationConflicts) {
       const lines = conflict.listings.map(row => {
         const facts = row.publishedFacts;
@@ -172,7 +177,9 @@ export function toolReply(name, args, value) {
       if (conflict.query) lines.unshift(conflict.query);
       text.push(lines.join('\n'));
     }
-    text.push('Apresente as diferenças publicadas. Para estas fichas, deixe em aberto se é a mesma caixa ou se alguma rede tem exclusividade.');
+    text.push(name === 'info'
+      ? 'Para perguntas sobre equivalência ou exclusividade, abra a resposta com presentationConclusion e cite o que cada ficha diz. A causa da divergência é desconhecida. Encerre com o que as fontes permitem concluir.'
+      : 'Apresente as diferenças publicadas. Para estas fichas, deixe em aberto se é a mesma caixa ou se alguma rede tem exclusividade.');
     content.push({type:'text', text:text.join('\n\n')});
   }
   if (name === 'prices' && data.status === 'matched') {

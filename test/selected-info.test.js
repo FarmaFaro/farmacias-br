@@ -134,7 +134,10 @@ test('a release conflict in the published fields survives identical titles and a
   const result = await medicationInfo(args,sources);
   assert.equal(result.status,'partial');
   assert.deepEqual(result.presentationConflicts[0].listings.map(row=>row.retailerId),ids.slice(1));
-  const reply = toolReply('info',args,result).content[0].text;
+  const response = toolReply('info',args,result);
+  const reply = response.content[0].text;
+  assert.ok(reply.startsWith(response.structuredContent.presentationConclusion));
+  assert.match(response.structuredContent.presentationConclusion,/em aberto.*mesma caixa.*exclusiva/);
   assert.match(reply,/Liberação prolongada/);
   assert.match(reply,/Liberação imediata/);
 });

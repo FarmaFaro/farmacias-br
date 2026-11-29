@@ -9,7 +9,7 @@ export function itineraryText(result, defaultRetailer) {
   const itinerary = partial ?? result;
   if (!partial && !itinerary?.plans?.length) return null;
   const text = [partial ? 'Cesta parcial. Itens confirmados: '+partial.filledCount+' de '+partial.requestedCount+'.' :
-    'Cesta completa. Cada filial visitada conta como uma parada. Use a ordem abaixo.'];
+    'Cesta completa. As filiais aparecem na ordem de visita.'];
   const scope = result.searchLimited || result.lookupFailures?.length || result.stockIncomplete || result.priceIncomplete ? 'entre as combinações verificadas' : 'entre as lojas consultadas';
   for (const p of itinerary.plans) {
     const cost = Number.isFinite(p.totalBRL) ? 'subtotal estimado de ' + currency.format(p.totalBRL) : 'subtotal a confirmar';

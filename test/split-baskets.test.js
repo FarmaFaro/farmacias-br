@@ -214,6 +214,7 @@ test('route-only MCP replies keep confirmed baskets and withhold unquoted combin
   });
   // A quote for an individual item cannot establish that several items can be picked up together.
   r.optionTables[0].rows.push({name:'Oferta individual avulsa',store:'Loja isolada',price:1});
+  r.results[0].catalogMisses = [{item:2,name:'Terceiro item',retailerId:'drogasil',reason:'no_match'}];
   const args = {items,retailers:ids,focus:'plans'};
   const raw = toolReply('plan_purchase',args,r);
   const full = shoppingReply(raw);
@@ -224,7 +225,8 @@ test('route-only MCP replies keep confirmed baskets and withhold unquoted combin
   assert.match(reply.content[0].text,/3 lojas, subtotal estimado de R.\s*19,00/);
   assert.match(reply.content[0].text,/estoque na filial/);
   assert.match(reply.content[0].text,/retirada oferecida/);
-  assert.doesNotMatch(JSON.stringify(reply),/Oferta individual avulsa|Loja isolada|optionTables/);
+  assert.match(reply.content[0].text,/Terceiro item.*Drogasil/);
+  assert.doesNotMatch(JSON.stringify(reply),/Oferta individual avulsa|Loja isolada|optionTables|Limite a resposta|Apresente o plano|Aguarde um pedido/);
   assert.equal(full.structuredContent.optionTables[0].rows.at(-1).name,'Oferta individual avulsa');
   assert.deepEqual(observations('plan_purchase',args,reply.structuredContent),
     observations('plan_purchase',args,full.structuredContent));

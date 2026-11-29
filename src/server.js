@@ -350,6 +350,7 @@ export function shoppingReply(response, args = {}) {
   const misses = outcomes.flatMap(row => row.catalogMisses ?? []);
   const onlyCatalogMisses = outcomes.length > 0 && outcomes.every(row =>
     row.catalogMisses?.length > 0 && row.catalogMisses.length === row.tables?.length);
+  let catalogMissSummary;
   if (misses.length) {
     const names = new Map();
     for (const miss of misses) {
@@ -359,9 +360,11 @@ export function shoppingReply(response, args = {}) {
     }
     const details = [...names.values()].map(({name,retailers}) =>
       name + ' — sem correspondência confirmada nos resultados de ' + retailers.join(', ') + '.');
-    guidance.catalogMissGuidance = details.join(' ') + ' O estoque dessas apresentações ficou sem confirmação. Limite a resposta às embalagens pedidas. Aguarde um pedido da pessoa para pesquisar ou cotar uma alternativa.';
+    catalogMissSummary = details.join(' ') + ' O estoque dessas apresentações ficou sem confirmação.';
+    guidance.catalogMissGuidance = catalogMissSummary + ' Limite a resposta às embalagens pedidas. Aguarde um pedido da pessoa para pesquisar ou cotar uma alternativa.';
   } else if (outcomes.some(row => row.tables?.some(t => t.status === 'no_match'))) {
-    guidance.catalogMissGuidance = 'Não encontrei essa apresentação no catálogo consultado. O estoque dessa apresentação ficou sem confirmação.';
+    catalogMissSummary = 'Não encontrei essa apresentação no catálogo consultado. O estoque dessa apresentação ficou sem confirmação.';
+    guidance.catalogMissGuidance = catalogMissSummary;
   }
   if (outcomes.some(row => row.tables?.some(t => t.status === 'requested_brand_not_found'))) {
     guidance.manufacturerGuidance = 'Diga “Não encontrei essa apresentação do fabricante no catálogo consultado”. Preserve a preferência nesse item. Use a URL apenas como link da fonte.';
@@ -415,8 +418,10 @@ export function shoppingReply(response, args = {}) {
     const incomplete = [...new Set(basket.lookupFailures?.map(failure => retailerNames[failure.retailerId]).filter(Boolean))];
     const reply = [chains.length && 'Redes consultadas: ' + chains.join(', ') + '.',
       itinerary, describeBasketGenerics(data.genericOutcomes, retailerNames),
-      guidance.catalogMissGuidance, guidance.packConflictGuidance, guidance.equivalenceGuidance,
-      guidance.otherRetailerChoices, guidance.referencePresentationGuidance,
+      catalogMissSummary, guidance.packConflictGuidance, guidance.equivalenceGuidance,
+      referenceChoices.length && 'Outras apresentações no catálogo de referência da Drogasil: ' + referenceChoices.join('. ') +
+        '. A disponibilidade dessas alternativas nas redes indicadas ficou sem confirmação.',
+      otherPackChoices && !referenceChoices.length && 'Há outras apresentações que ainda dependem da escolha da embalagem.',
       incomplete.length && 'Retirada com cobertura parcial: ' + incomplete.join(', ') + '.',
       native?.stockIncomplete && 'Parte do estoque das filiais ficou sem confirmação.',
       native?.priceIncomplete && 'Parte dos preços ficou sem confirmação.'].filter(Boolean).join('\n\n');

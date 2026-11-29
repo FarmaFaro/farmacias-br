@@ -1,6 +1,6 @@
 {
   "name": "farmacias-br",
-  "version": "0.5.95",
+  "version": "0.5.96",
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js"

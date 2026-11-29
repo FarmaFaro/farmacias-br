@@ -26,6 +26,8 @@ try {
   await client.connect(new StdioClientTransport(launcher));
   assert.equal(client.getServerVersion()?.version,version);
   const {tools} = await client.listTools();
-  assert.ok(tools.find(t=>t.name === 'plan_purchase')?.inputSchema.properties.items.items.properties.chosenRetailer);
+  const purchase = tools.find(t=>t.name === 'plan_purchase')?.inputSchema.properties;
+  assert.ok(purchase?.items.items.properties.chosenRetailer);
+  assert.equal(purchase.focus.const ?? purchase.focus.enum?.[0], 'plans');
   console.log('The marketplace launcher serves Farmácias BR '+version+' with retailer-scoped basket choices.');
 } finally { await client.close(); }

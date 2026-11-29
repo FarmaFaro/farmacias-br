@@ -4,13 +4,13 @@ import {describeUnfilled, describePickupStop, describePlanDifference} from 'pagu
 export const currency = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 export const retailerNames = {drogasil:'Drogasil',paguemenos:'Pague Menos',drogariasaopaulo:'Drogaria São Paulo'};
 
-export function itineraryText(result) {
+export function itineraryText(result, defaultRetailer) {
   const partial = result?.partialBasket;
   const itinerary = partial ?? result;
   if (!partial && !itinerary?.plans?.length) return null;
   const text = [partial ? 'Cesta parcial. Itens confirmados: '+partial.filledCount+' de '+partial.requestedCount+'.' :
     'Cesta completa. Cada filial visitada conta como uma parada. Use a ordem abaixo.'];
-  const scope = result.searchLimited || result.lookupFailures?.length ? 'entre as combinações verificadas' : 'entre as lojas consultadas';
+  const scope = result.searchLimited || result.lookupFailures?.length || result.stockIncomplete || result.priceIncomplete ? 'entre as combinações verificadas' : 'entre as lojas consultadas';
   for (const p of itinerary.plans) {
     const cost = Number.isFinite(p.totalBRL) ? 'subtotal estimado de ' + currency.format(p.totalBRL) : 'subtotal a confirmar';
     const km = Number.isFinite(p.roundTripKm) ? p.roundTripKm.toLocaleString('pt-BR',{maximumFractionDigits:2}) +
@@ -18,7 +18,7 @@ export function itineraryText(result) {
     const title = {both:'Menos lojas e menor preço estimado',fewest_stores:'Menos lojas',lowest_price:'Menor preço estimado'}[p.objective];
     text.push(title + ' ' + scope + '. ' + p.stopCount + (p.stopCount === 1 ? ' loja, ' : ' lojas, ') + cost + ', ' + km + '.');
     for (const [i,stop] of p.stops.entries()) {
-      const chain = retailerNames[stop.retailerId];
+      const chain = retailerNames[stop.retailerId ?? defaultRetailer];
       const branch = describePickupStop(stop);
       const label = branch.toLocaleLowerCase('pt-BR').startsWith(chain.toLocaleLowerCase('pt-BR')) ?
         branch : [chain, branch].filter(Boolean).join(' — ');
@@ -28,7 +28,7 @@ export function itineraryText(result) {
         const evidence = pick.evidence === 'quoted_pickup' ? 'retirada oferecida para a quantidade pedida' :
           pick.reportedStock + ' em estoque na filial, preço de referência';
         const estimate = pick.evidence === 'quoted_pickup' && describePickupEstimate(pick);
-        text.push('   ' + pick.packs + ' × ' + pick.name + ' · ' + price + ' · ' + evidence +
+        text.push('   ' + pick.packs + ' × ' + pick.name + ' · ' + (pick.type || 'Não informado') + ' · ' + price + ' · ' + evidence +
           (estimate ? ' · previsão de retirada: '+estimate : '') + '.');
       }
     }

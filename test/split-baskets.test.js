@@ -204,6 +204,58 @@ test('overlapping assortments can fill the same basket with two of the three ret
   }
 });
 
+test('route-only MCP replies keep confirmed baskets and withhold unquoted combinations of table rows', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const {observations} = await import('../src/monitoring.js');
+  const r = await report(items, {
+    drogasil:lines => drug({A:10},lines),
+    paguemenos:lines => partner({B:[5,'Centro']},lines),
+    drogariasaopaulo:lines => partner({C:[4,'Estação']},lines),
+  });
+  // A quote for an individual item cannot establish that several items can be picked up together.
+  r.optionTables[0].rows.push({name:'Oferta individual avulsa',store:'Loja isolada',price:1});
+  const args = {items,retailers:ids,focus:'plans'};
+  const raw = toolReply('plan_purchase',args,r);
+  const full = shoppingReply(raw);
+  const reply = shoppingReply(raw,args);
+  assert.equal(reply.structuredContent.focus,'plans');
+  assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
+  assert.deepEqual(reply.content,[{type:'text', text:reply.structuredContent.reply}]);
+  assert.match(reply.content[0].text,/3 lojas, subtotal estimado de R.\s*19,00/);
+  assert.match(reply.content[0].text,/estoque na filial/);
+  assert.match(reply.content[0].text,/retirada oferecida/);
+  assert.doesNotMatch(JSON.stringify(reply),/Oferta individual avulsa|Loja isolada|optionTables/);
+  assert.equal(full.structuredContent.optionTables[0].rows.at(-1).name,'Oferta individual avulsa');
+  assert.deepEqual(observations('plan_purchase',args,reply.structuredContent),
+    observations('plan_purchase',args,full.structuredContent));
+});
+
+test('route focus preserves partial coverage, clarification and the native Drogasil plans', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const args = {focus:'plans',items};
+  const partial = await report(items,{
+    drogasil:lines=>drug({A:10},lines), paguemenos:lines=>partner({B:[5,'Centro']},lines),
+    drogariasaopaulo:()=>{throw Error('offline');},
+  });
+  let reply = shoppingReply(toolReply('plan_purchase',args,partial),args);
+  assert.equal(reply.structuredContent.nextAction,'answer_with_partial_basket');
+  assert.match(reply.content[0].text,/2 de 3/);
+  assert.match(reply.content[0].text,/falha na consulta/);
+  const pending = {status:'needs_generic_preference',pendingBrands:['Marca A'],results:[]};
+  assert.deepEqual(shoppingReply(toolReply('plan_purchase',args,pending),args).structuredContent.pendingBrands,['Marca A']);
+  const native = {status:'complete',plans:[{objective:'both',stopCount:1,totalBRL:6,roundTripKm:1,unfilled:[],
+    stops:[{id:'1',name:'Loja Central',pickups:items.map(i=>({name:i.query,packs:1,reportedStock:5,unitPriceBRL:2}))}]}],
+    searchComplete:false,stockIncomplete:true,priceIncomplete:true};
+  for (const d of [native,{results:[{...native,retailerId:'drogasil'}],checkedRetailers:['drogasil']}]) {
+    reply = shoppingReply(toolReply('plan_purchase',args,d),{...args,retailer:'drogasil'});
+    assert.equal(reply.structuredContent.focus,'plans');
+    assert.match(reply.content[0].text,/Drogasil — Loja Central/);
+    assert.match(reply.content[0].text,/entre as combinações verificadas/);
+    assert.match(reply.content[0].text,/estoque.*confirmação/i);
+    assert.match(reply.content[0].text,/preço.*confirmação/i);
+  }
+});
+
 test('shopper-facing MCP compares route length and names the branch at its address', async () => {
   const {shoppingReply} = await import('../src/server.js');
   const stop = {retailerId:'drogariasaopaulo',name:'Filial Praça',address:{street:'Rua Principal',number:'12'},

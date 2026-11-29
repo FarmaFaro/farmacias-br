@@ -5,7 +5,7 @@ import {localCoverage, publishedAddress} from './stock-coverage.js';
 import {packSizeReply} from './pack-size-reply.js';
 import {describeBasketGenerics} from './basket-generics.js';
 import {clarifyLookup} from './name-choices.js';
-import {releaseCheckMarker} from './monitoring.js';
+import {observationSources, releaseCheckMarker} from './monitoring.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createMcpExpressApp } from '@modelcontextprotocol/sdk/server/express.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -315,7 +315,7 @@ function singlePickupReply(result) {
     (estimate ? ' Previsão de retirada: '+estimate+'.' : '');
 }
 
-export function shoppingReply(response) {
+export function shoppingReply(response, args = {}) {
   const data = response.structuredContent;
   if (!data) return response;
   const guidance = {};
@@ -326,7 +326,12 @@ export function shoppingReply(response) {
   const wider = data.expandedSearch ?? data.purchase?.expandedSearch;
   if (wider) guidance.expandedGuidance = expandedGuidance(wider);
   const outcomes = data.results ?? [data];
-  const basket = data.crossRetailerPlans ?? data.pickupPlans ?? (outcomes.length === 1 ? outcomes[0].pickupPlans : undefined);
+  let basket = data.crossRetailerPlans ?? data.pickupPlans ?? (outcomes.length === 1 ? outcomes[0].pickupPlans : undefined);
+  const routesOnly = args.focus === 'plans' && args.items?.length > 1 && !args.store && !args.expandSearch;
+  const solo = outcomes.length === 1 ? outcomes[0] : undefined;
+  const native = routesOnly && !basket && solo?.status === 'complete' && solo.plans?.length &&
+    (solo.retailerId ?? args.retailer) === 'drogasil' ? solo : undefined;
+  if (native) basket = {...native, comparison:native.tradeoff, searchLimited:native.searchComplete === false};
   const completePlan = basket?.status === 'complete' && basket.plans?.length > 0;
   const referenceChoices = outcomes.flatMap(row => referenceChoiceTables(row).map(table =>
     [retailerNames[row.retailerId], shopperProductName(table), table.presentationChoices.join(' / ')].filter(Boolean).join(' · ')));
@@ -395,14 +400,30 @@ export function shoppingReply(response) {
       ? 'A consulta local confirmou zero em todas as redes selecionadas. Informe a cobertura e pergunte se a pessoa quer ampliar para 25 km. Aguarde a resposta.'
       : 'Responda com os resultados locais das redes selecionadas e encerre a busca. Informe a disponibilidade confirmada e qualquer informação pendente.';
   }
-  const itinerary = itineraryText(basket);
+  const itinerary = itineraryText(basket, native ? 'drogasil' : undefined);
   if (itinerary && !data.nextAction) {
     guidance.nextAction = basket.partialBasket ? 'answer_with_partial_basket' : 'answer_with_plan';
-    guidance.itineraryGuidance = 'Informe a filial e o endereço por item e o subtotal estimado. Quando houver uma comparação calculada, explique a economia, a mudança de paradas e a diferença de percurso em linha reta. Em uma cesta parcial, indique o que ficou pendente por rede. A consulta está concluída. Preserve os avisos de cobertura parcial.';
+    guidance.itineraryGuidance = 'Informe a filial e o endereço por item e o subtotal estimado. Quando houver uma comparação calculada, explique a economia, a mudança de paradas e a diferença de percurso em linha reta. Em uma cesta parcial, indique o que ficou pendente por rede. Apresente somente os roteiros verificados nesta resposta. Cada parada precisa da confirmação conjunta dos itens atribuídos a ela. As tabelas de opções servem para escolher produtos individualmente. Preserve os avisos de cobertura parcial.';
   }
   if (onlyCatalogMisses && !itinerary && !data.nextAction) guidance.nextAction = 'answer_with_catalog_miss';
   if (compared.length && !itinerary && !data.nextAction) guidance.nextAction = 'show_presentation_comparisons';
   if (awaitingPack && !completePlan) guidance.nextAction = 'clarify_presentation';
+  if (routesOnly && itinerary && !compared.length && ['answer_with_plan','answer_with_partial_basket'].includes(guidance.nextAction)) {
+    // A route-only reply carries the planner's joint quotes. Individual offer tables would imply unverified trips.
+    const checked = data.checkedRetailers ?? [args.retailer];
+    const chains = checked.map(id => retailerNames[id]).filter(Boolean);
+    const incomplete = [...new Set(basket.lookupFailures?.map(failure => retailerNames[failure.retailerId]).filter(Boolean))];
+    const reply = [chains.length && 'Redes consultadas: ' + chains.join(', ') + '.',
+      itinerary, describeBasketGenerics(data.genericOutcomes, retailerNames),
+      guidance.catalogMissGuidance, guidance.packConflictGuidance, guidance.equivalenceGuidance,
+      guidance.otherRetailerChoices, guidance.referencePresentationGuidance,
+      incomplete.length && 'Retirada com cobertura parcial: ' + incomplete.join(', ') + '.',
+      native?.stockIncomplete && 'Parte do estoque das filiais ficou sem confirmação.',
+      native?.priceIncomplete && 'Parte dos preços ficou sem confirmação.'].filter(Boolean).join('\n\n');
+    const structuredContent = {focus:'plans', nextAction:guidance.nextAction, reply, orderEvidence:data.orderEvidence};
+    observationSources.set(structuredContent, data);
+    return {content:[{type:'text',text:reply}], structuredContent};
+  }
   const notes = [guidance.referencePresentationQuestion, describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,
     ...Object.entries(guidance).filter(([key]) => !['nextAction','referencePresentationQuestion'].includes(key)).map(([,text]) => text)].filter(Boolean);
   if (!notes.length) return response;
@@ -432,7 +453,7 @@ export function createServer(monitor = null) {
       if (name === 'plan_purchase') {
         return registry.registerTool(name, {...options, inputSchema:purchaseSchema,
           description:purchaseDescription + ' ' + options.description}, async args =>
-          shoppingReply(toolReply(name, args, await request('plan', args))));
+          shoppingReply(toolReply(name, args, await request('plan', args)), args));
       }
       if (name==='compare_pharmacy_prices') {
         return registry.registerTool(name,{...options,inputSchema:schemas.prices,

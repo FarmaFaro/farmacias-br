@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import {openShoppingClient,quoteBrandOnlyCli,quoteMcp} from './lib/live-brand-basket.mjs';
 
-const [zipcode, scenario = 'single-chain'] = process.argv.slice(2);
+const [zipcode, scenario = 'single-chain', focus] = process.argv.slice(2);
+assert.ok(focus === undefined || focus === 'plans');
 assert.ok(['single-chain','across-chains'].includes(scenario));
 const acrossChains = scenario === 'across-chains';
 assert.match(zipcode ?? '', /^\d{5}-?\d{3}$/, 'Supply a test CEP.');
@@ -24,7 +25,20 @@ const args = {
 };
 const client = await openShoppingClient('large-basket-release');
 try {
-  for (const surface of ['cli','mcp']) {
+  const surfaces = focus ? ['focused-mcp'] : ['cli','mcp'];
+  for (const surface of surfaces) {
+    if (surface === 'focused-mcp') {
+      const data = await quoteMcp(client,{...args,focus});
+      assert.equal(data.focus,'plans');
+      assert.equal(data.nextAction,'answer_with_plan');
+      assert.match(data.reply,/Menos lojas/);
+      assert.match(data.reply,/menor preço estimado/i);
+      assert.match(data.reply,/ida e volta em linha reta/);
+      assert.doesNotMatch(data.reply,/optionTables|pickupPointId/);
+      for (const {brand} of products) assert.ok(data.reply.toLowerCase().includes(brand.toLowerCase()));
+      console.log(data.reply);
+      continue;
+    }
     const data = surface === 'cli' ? await quoteBrandOnlyCli(args) : await quoteMcp(client,args);
     const report = acrossChains ? data.crossRetailerPlans : data.pickupPlans;
     assert.equal(report?.status, 'complete', 'This origin must offer pickup for all five packs.');

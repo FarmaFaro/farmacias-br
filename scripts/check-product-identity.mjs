@@ -47,6 +47,9 @@ try {
   assert.equal(refreshed.reference.sku,partner.sku);
   assert.equal(refreshed.reference.name,partner.name);
   assert.deepEqual(new Set(refreshed.onlineOffers.map(row=>row.retailer)),new Set(offers.map(row=>row.retailer)));
+  const originByName = await ask('pharmacy_prices',{query:'paracetamol Prati 750 mg 20 comprimidos',retailer:'paguemenos',retailers});
+  assert.equal(originByName.structuredContent.reference.sku,partner.sku);
+  assert.deepEqual(new Set(originByName.structuredContent.onlineOffers.map(row=>row.retailer)),new Set(offers.map(row=>row.retailer)));
   const answer = chosen.content[0].text;
   assert.match(answer,/paracetamol/i);
   assert.doesNotMatch(answer,/81128|código|\bDrogasil\b/i);

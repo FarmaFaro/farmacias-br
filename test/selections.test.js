@@ -157,3 +157,27 @@ test('a shopper can choose one of the disputed basket packs and refresh it by re
   assert.ok(refreshed.results.every(group=>group.pending[0].status==='selected_pack_unavailable'));
   assert.deepEqual(calls,[ids[0]]);
 });
+
+test('named source and target pharmacies share a price request, including unresolved source presentations',async () => {
+  const args={query:'Exemplo 2 mg',retailer:'paguemenos',retailers:['drogariasaopaulo']};
+  const row={sku:'45',name:'Exemplo 2 mg 20 comprimidos',gtin};
+  const sources={paguemenos:{name:'Pague Menos',product:async key=>{assert.equal(key,row.sku);return [row];}},
+    drogariasaopaulo:{name:'Drogaria São Paulo'}};
+  for (const [status,products] of [['matches',[row]],['matches',[row,{...row,sku:'46'}]],['no_match',[]],['partial',[row]]]) {
+    let called=0;
+    const result=await comparePrices(args,{sources,comparePartner:async (input,provider)=>{
+      assert.deepEqual(input,{query:args.query,retailer:args.retailer,includeGenerics:false});
+      assert.equal(provider,sources.paguemenos);
+      return {status,products};
+    },compare:async (q,opts)=>{
+      called++;
+      assert.equal(q,gtin);
+      assert.equal(opts.referenceProduct.sku,row.sku);
+      assert.deepEqual(opts.retailers,[sources.drogariasaopaulo]);
+      assert.equal(opts.includeDrogasil,false);
+      return {status:'matched'};
+    }});
+    assert.equal(called,status==='matches' && products.length===1 ? 1 : 0);
+    assert.equal(result.status,called?'matched':status==='matches'?'choose_reference':status);
+  }
+});

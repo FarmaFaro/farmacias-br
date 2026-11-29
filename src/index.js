@@ -81,9 +81,8 @@ export const schemas = {
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
-  prices: optionalLocation({ query, retailer: retailer.optional().describe('One target retailer for a name, or the retailer owning a supplied numeric SKU'),
-    includeGenerics: z.boolean().default(false), retailers: selection.optional() })
-    .refine(v => !v.retailer || !v.retailers || /^\d+$/.test(v.query), 'Para um nome, selecione uma rede ou uma lista de redes'),
+  prices: optionalLocation({ query, retailer: retailer.optional().describe('The original pharmacy for a name or local product number. With retailers, use it to identify the pack and quote the selected pharmacies.'),
+    includeGenerics: z.boolean().default(false), retailers: selection.optional() }),
 };
 const stockEvidence = { drogasil: 'branch_quantity', paguemenos: 'fulfillment_quote',
   drogariasaopaulo: 'fulfillment_quote' };
@@ -250,16 +249,36 @@ export async function getStock(args, sources = providers) {
   return { retailerId: retailer, evidence, status: failures === rows.length ? 'source_failed' : failures || incomplete ? 'partial' : 'checked', offers, ...(branchInventory && {branchInventory}) };
 }
 
-export async function comparePrices(args, { compare = compareRetailPrices, sources = providers } = {}) {
+export async function comparePrices(args, { compare = compareRetailPrices, sources = providers, comparePartner = retailerComparison } = {}) {
   const { query, zipcode, coordinates, retailer, retailers:selection, includeGenerics } = schemas.prices.parse(args);
   const numeric = /^\d+$/.test(query);
   const retailers = selection ?? (retailer && !numeric ? [retailer] : retailerIds);
   const localCode = numeric && (retailer !== undefined || !validGtin(query));
   let reference = query, referenceProduct;
-  if (localCode) {
+  const namedOrigin = !numeric && Boolean(retailer && selection);
+  let ownerSku = query;
+  if (namedOrigin) {
+    const input = {query, retailer, includeGenerics:false};
+    let found;
+    try {
+      found = retailer === 'drogasil' ? await sources[retailer].compare(input) : await comparePartner(input,sources[retailer]);
+    } catch {
+      return {status:'source_failed', referenceRetailer:retailer, verifiedOffers:[], onlineOffers:[]};
+    }
+    const candidates = found.candidates ?? found.products ?? [];
+    const skus = [...new Set(candidates.map(row => String(row.sku)))];
+    if (found.status !== 'matches' || skus.length !== 1 || !/^\d+$/.test(skus[0])) {
+      return {...found, status:found.status === 'matches' ? 'choose_reference' : found.status,
+        referenceRetailer:retailer, candidates, verifiedOffers:[], onlineOffers:[]};
+    }
+    ownerSku = skus[0];
+  }
+  if (localCode || namedOrigin) {
     const owner = retailer ?? (retailers.length === 1 ? retailers[0] : null);
     if (!owner) return {status:'requires_retailer', retailers, question:retailerQuestion};
-    const product = await getProduct({ retailer:owner, sku:query }, sources);
+    let product;
+    try { product = await getProduct({retailer:owner,sku:ownerSku}, sources); }
+    catch { return {status:'source_failed',referenceRetailer:owner,verifiedOffers:[],onlineOffers:[]}; }
     if (!product.products.length) return product;
     const codes = [...new Set(product.products.map(row => row.gtin))];
     if (codes.length !== 1 || !validGtin(codes[0])) return { status: 'unconfirmed_gtin', reference: product };
@@ -275,10 +294,10 @@ export async function comparePrices(args, { compare = compareRetailPrices, sourc
   try {
     result = await compare(reference, { referenceProduct, zipcode, coordinates, retailers: retailers.filter(id=>id!=='drogasil').map(id=>sources[id]), includeDrogasil:retailers.includes('drogasil'), includeGenerics });
   } catch (error) {
-    if (numeric) throw error;
+    if (numeric || namedOrigin) throw error;
     result = { status: 'source_failed', issues: [{ retailer: 'Drogasil', status: 'reference_lookup_failed' }] };
   }
-  if (numeric || !['source_failed','no_reference'].includes(result.status)) return result;
+  if (numeric || namedOrigin || !['source_failed','no_reference'].includes(result.status)) return result;
 
   // Other catalogs may list a presentation missing from the primary catalog.
   // A search hit is only a candidate until the user identifies the pack.

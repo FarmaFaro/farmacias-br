@@ -34,6 +34,24 @@ function referenceChoiceTables(result) {
     table.referenceCatalog === 'drogasil' && table.presentationChoices?.length);
 }
 
+function referencePresentationQuestion(tables) {
+  const byItem = new Map();
+  for (const table of tables) {
+    const item = table.query ?? table.presentationChoices[0];
+    if (!byItem.has(item)) byItem.set(item, new Set());
+    for (const title of table.presentationChoices) byItem.get(item).add(title);
+  }
+  const options = new Intl.ListFormat('pt-BR', {type:'disjunction'});
+  const groups = [...byItem.values()];
+  const source = 'No catálogo de referência da Drogasil, encontrei ';
+  if (groups.length > 1) {
+    return source + 'estas opções.\n' + groups.map(titles => '• ' + options.format(titles)).join('\n') +
+      '\nQual apresentação devo procurar para cada item?';
+  }
+  return source + options.format(groups[0]) + '. ' + (groups[0].size === 1
+    ? 'É essa a apresentação que você procura?' : 'Qual dessas apresentações você procura?');
+}
+
 function unverifiedEquivalents(result) {
   return (result.tables ?? [result]).filter(table => table.status === 'no_match' &&
     table.requestedBrand?.status === 'no_exact_catalog_match');
@@ -220,6 +238,9 @@ export function shoppingReply(response) {
   const referenceChoices = outcomes.flatMap(row => referenceChoiceTables(row).map(table =>
     [retailerNames[row.retailerId], table.query, table.presentationChoices.join(' / ')].filter(Boolean).join(' · ')));
   const awaitingPack = referenceChoices.length > 0;
+  if (awaitingPack && !completePlan) {
+    guidance.referencePresentationQuestion = referencePresentationQuestion(outcomes.flatMap(referenceChoiceTables));
+  }
   if (!wider && data.storeScope !== 'fixed_branch' && outcomes.some(row => !row.fixedStore && row.planningScope === 'one_pack_alternatives')) {
     guidance.pickupDisplayGuidance = 'Para uma pergunta comum de compra, mostre cada apresentação uma vez, somente na filial mais próxima com retirada oferecida para a quantidade pedida. Se a distância estiver incompleta, diga que a filial mais próxima ficou sem confirmação. Liste outras filiais ou entrega quando a pessoa pedir. Uma opção cabe em uma frase.';
     const reply = singlePickupReply(data);
@@ -278,7 +299,8 @@ export function shoppingReply(response) {
   if (onlyCatalogMisses && !itinerary && !data.nextAction) guidance.nextAction = 'answer_with_catalog_miss';
   if (compared.length && !itinerary && !data.nextAction) guidance.nextAction = 'show_presentation_comparisons';
   if (awaitingPack && !completePlan) guidance.nextAction = 'clarify_presentation';
-  const notes = [describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,...Object.entries(guidance).filter(([key]) => key !== 'nextAction').map(([,text]) => text)].filter(Boolean);
+  const notes = [guidance.referencePresentationQuestion, describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,
+    ...Object.entries(guidance).filter(([key]) => !['nextAction','referencePresentationQuestion'].includes(key)).map(([,text]) => text)].filter(Boolean);
   if (!notes.length) return response;
   const structuredContent = { ...data, ...guidance };
   return { ...response, structuredContent, content: [

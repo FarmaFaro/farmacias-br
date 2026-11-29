@@ -5,6 +5,10 @@ description: Consulte apresentações, doses e receitas ou busque produtos, pre�
 
 Quando a pessoa autorizar genéricos numa cesta, envie cada preferência em `plan_purchase`. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
 
+Antes de a ferramenta responder, use o nome que a pessoa deu. Se for útil dizer o que vai consultar, diga apenas que vai conferir a marca e os genéricos autorizados. Só nomeie o princípio ativo ou um produto equivalente depois que o catálogo o identificar para essa marca e apresentação.
+
+Ao receber `referencePresentationQuestion`, use a pergunta devolvida para esclarecer a apresentação. Mencione o catálogo de referência da Drogasil nessa primeira pergunta, mesmo quando os únicos sites escolhidos para a compra forem outros. Os tamanhos da referência só identificam a caixa. Após a escolha, consulte as redes pedidas e preserve quantidade, genéricos, filial e localização. Mostre também os itens já confirmados da cesta.
+
 Quando houver `comparisonOptions`, mostre cada oferta pelo próprio nome, preço e retirada. Com a marca encontrada, mostre-a primeiro com a própria cotação. Com a marca ausente, registre essa pendência na cesta. Um genérico com a mesma apresentação pode ser cotado separadamente. A Anvisa orienta que ele não substitui diretamente um similar prescrito. Cite a orientação em `registeredPresentation.guidanceUrl`. Para filial fixa, respeite `pickupAtStore` de cada oferta.
 
 Quando a compra trouxer `catalogMisses`, identifique a apresentação pedida e a rede em que ela ficou sem correspondência confirmada. O estoque dessa apresentação ficou sem verificação. Se a pessoa pediu 30 mL, mantenha os 30 mL na resposta. Só pesquise ou cite o preço de outro volume se ela pedir. Continue com os demais itens e redes que tiveram resultados.

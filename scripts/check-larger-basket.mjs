@@ -28,12 +28,11 @@ try {
     const data = surface === 'cli' ? await quoteBrandOnlyCli(args) : await quoteMcp(client,args);
     const report = acrossChains ? data.crossRetailerPlans : data.pickupPlans;
     assert.equal(report?.status, 'complete', 'This origin must offer pickup for all five packs.');
-    if (!acrossChains) assert.equal(report.searchLimited,false,'The five named packs should allow a complete group search.');
+    assert.equal(report.searchLimited,false,'Both objectives for these five named packs must be verified within the search budget.');
     if (surface==='mcp') assert.equal(data.nextAction,'answer_with_plan');
     if (acrossChains) {
       assert.deepEqual(data.checkedRetailers,chains);
       assert.ok(!report.lookupFailures?.length && data.results.every(row=>row.status!=='source_failed'));
-      console.log(surface,'search limit reached:',report.searchLimited);
       const fewest = report.plans.find(p=>p.objective === 'fewest_stores');
       const cheapest = report.plans.find(p=>p.objective === 'lowest_price');
       assert.ok(fewest && cheapest,'This live case needs a saving from an additional store.');

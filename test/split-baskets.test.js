@@ -280,6 +280,7 @@ test('a limited search retains the verified partner trip in the first MCP answer
   assert.deepEqual(result.crossRetailerPlans.plans.map(p=>[p.stopCount,p.totalBRL]),[[1,40],[2,8]]);
   const text=reply.content[0].text;
   assert.match(text,/32,00.*1 parada a mais/);
+  assert.match(text,/Menor preço estimado entre as combinações verificadas/);
   assert.match(text,/combinações ficaram sem avaliação/);
   assert.doesNotMatch(text,/retirada ficaram sem confirmação/);
 });

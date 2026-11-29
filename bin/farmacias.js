@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import {coordinateArgs, planArgs, planUsage} from './plan-args.js';
+import {runTerminalPlan} from './terminal-plan.js';
 import { request } from '../src/index.js';
 import { runSnapshotCommand } from 'drogasil-cli/retailer-workflows';
 
@@ -22,12 +23,16 @@ const usage = `Farmácias BR
   farmacias export_snapshot <run-id> [--format json|csv|xlsx]
   farmacias stock <SKU> --retailer ID (--cep CEP | --lat LAT --lon LON) [--quantity N | --all] [--max-branches N] [--expand]
   farmacias prices <nome, SKU ou GTIN> [--cep CEP | --lat LAT --lon LON] [--retailer ID_DO_SKU] [--retailers ID,ID] [--generics]
-  Resultados em JSON. Os identificadores de loja estão em farmacias retailers.`;
+  No terminal, plan aceita escolhas como A2, B1. Use --json para saída estruturada. Os identificadores de loja estão em farmacias retailers.`;
 try {
   if (process.argv[2] === 'plan') {
     const terms = process.argv.slice(3);
     if (terms.includes('--help') || terms.includes('-h')) console.log(planUsage);
-    else console.log(JSON.stringify(await request('plan', planArgs(terms)), null, 2));
+    else {
+      const args = planArgs(terms);
+      if (process.stdin.isTTY && process.stdout.isTTY && !terms.includes('--json')) await runTerminalPlan(args);
+      else console.log(JSON.stringify(await request('plan', args), null, 2));
+    }
   } else await runOther();
 } catch (err) { console.error(err.message); process.exitCode = 1; }
 

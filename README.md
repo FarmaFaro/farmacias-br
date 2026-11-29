@@ -26,6 +26,8 @@ Na Pague Menos e na Drogaria São Paulo, uma busca por nome incompleto ou com er
 A busca usa o vocabulário DCB de julho de 2026 e o resolvedor de princípios ativos e marcas da biblioteca Drogasil para identificar o nome pedido. Na Drogaria São Paulo, a busca consulta o campo Princípio Ativo. A confirmação mantém a rede e a apresentação pedidas. Se a Drogasil estiver indisponível, a busca pode usar as sugestões da própria Pague Menos. Os nomes DCB vêm das colunas de identificador e denominação da [planilha oficial da ANVISA](https://bibliotecadigital.anvisa.gov.br/jspui/bitstream/anvisa/21318/1/2-Lista%20DCB%20consolidada%20jul%202026.xlsx). Para atualizar o vocabulário, use o [importador de drogasil-cli](https://github.com/godely/drogasil-cli/blob/main/scripts/build-dcb-names.py) e atualize a revisão da dependência. A planilha enriquecida com marcas não é necessária para gerar o arquivo.
 
 
+Em um terminal interativo, `farmacias plan` mostra as opções de cada medicamento com códigos como A1, A2 e B1. Uma resposta como **A2, B1** atualiza a cesta inteira e mantém a caixa, a rede e o vendedor de cada escolha. Para consumir o resultado em outro programa, use `--json` ou redirecione a saída.
+
 | Rede | Evidência de disponibilidade |
 |---|---|
 | Drogasil | Quantidade reportada por filial, distância e alcance da busca. O preço de catálogo é de referência. |

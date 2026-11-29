@@ -210,6 +210,7 @@ export async function planSelectedBaskets(args, dependencies) {
 }
 
 export const purchaseDescription =
+  'Before the catalog responds, use only the medication names supplied by the shopper, including in progress messages. For authorized alternatives say “genéricos”. Name an ingredient or generic product only once the catalog identifies it for the requested brand and presentation. ' +
   'When referencePresentationQuestion is present, ask it with its named catalog source and wait for the pack choice. ' +
   'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Send the names as given, including brand and presentation. This tool resolves all products and obtains the checkout quotes itself. Use genericOutcomes to report the authorized generic search for each item. Incomplete presentation evidence is a final finding for this search. A second comparison is unnecessary. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
   'No pharmacy named or “qualquer uma” means all three: omit retailer and retailers. Use retailer only for a chain the shopper actually chose, and retailers for a chosen group. ' +

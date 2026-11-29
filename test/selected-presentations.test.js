@@ -102,6 +102,8 @@ test('widen only after every selected initial check confirmed zero',async()=>{
   const args={...options,...location,retailers:ids.slice(0,2),expandSearch:true};
   let result=await comparePresentations(args,f);
   assert.ok(!result.coverage.canExpand && !f.calls.some(c=>c.expandSearch));
+  assert.equal(result.results[0].coverage.canExpand,false);
+  assert.equal(result.results[0].coverage.checkedStores,3);
   missing=false;f.calls.length=0;
   result=await comparePresentations(args,f);
   assert.deepEqual(f.calls.map(c=>c.expandSearch),[false,false,true,true]);
@@ -128,4 +130,27 @@ test('Drogasil fixed-branch zero, unknown and reported stock keep their separate
   assert.deepEqual(result.products.map(p=>p.branchQuantity),[0,3,null]);
   assert.deepEqual(result.products.map(p=>p.role),['requested','generic','generic']);
   assert.ok(result.products.every(p=>p.priceScope==='catalog_reference'));
+});
+
+test('pickup eligibility applies to all selected retailers and preserves their physical observations',async()=>{
+  const zero={checkedStores:30,radiusKm:4,stockUnknown:false,allZero:true,canExpand:true};
+  for(const blocked of [true,false]) {
+    const f=fixtures(({retailer,expandSearch})=>retailer===ids[0]
+      ? {status:'no_stock',coverage:zero}
+      : {status:'matches',purchase:{coverage:{...zero,canExpand:false,expansionBlockedByCheckout:blocked}},
+        products:blocked?[{name,localStatus:'available',methods:[{channel:'pickup-in-point',pickupPointId:'1'}]}]:[]});
+    const args={...options,...location,retailers:ids.slice(0,2)};
+    const local=await comparePresentations(args,f);
+    assert.equal(local.coverage.canExpand,!blocked);
+    assert.equal(local.results[0].coverage.canExpand,!blocked);
+    assert.equal(local.results[1].purchase.coverage.allZero,true);
+    if (blocked) {
+      await comparePresentations({...args,expandSearch:true},f);
+      assert.ok(f.calls.every(call=>!call.expandSearch));
+    }
+  }
+  const f=fixtures(({retailer})=>retailer===ids[0]?{status:'source_failed'}:{status:'matches',purchase:{coverage:zero}});
+  const result=await comparePresentations({...options,...location,retailers:ids.slice(0,2)},f);
+  assert.equal(result.results[1].purchase.coverage.canExpand,false);
+  assert.equal(zero.canExpand,true);
 });

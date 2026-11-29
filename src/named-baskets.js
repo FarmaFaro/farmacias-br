@@ -5,7 +5,7 @@ import {fixedStoreSource} from 'paguemenos-cli/compare';
 import {crossRetailerPlans,numberedOffers} from 'paguemenos-cli/pickup-plans';
 import {providers} from './providers.js';
 import {basketGenericOutcomes} from './basket-generics.js';
-import {basketCoverage, expandedBranches} from './stock-coverage.js';
+import {basketCoverage, expandedBranches, scopeExpansion} from './stock-coverage.js';
 export {basketCoverage} from './stock-coverage.js';
 import {nameChoices, choiceFollowup, retailerQuestion} from './name-choices.js';
 
@@ -203,9 +203,7 @@ async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clar
   const summaries = await Promise.all(results.map(async ({branchChoices,...result}) => {
     const localComparison = ids.length === 1 ? comparison : comparison?.byRetailer?.[result.retailerId];
     const {optionTables:localTables,...pickupPlans} = localComparison ?? {};
-    if (result.coverage?.canExpand && !coverage.canExpand) {
-      result.coverage = {...result.coverage, canExpand:false};
-    }
+    result = scopeExpansion(result,coverage.canExpand);
     return compactPartnerAlternatives(await storeEvidence(result.retailerId,{...result,...(localComparison && {pickupPlans})}));
   }));
   const completeRetailers=summaries.filter(r=>r.status==='complete' || r.status==='fulfillable' ||

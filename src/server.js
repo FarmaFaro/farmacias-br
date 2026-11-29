@@ -1,7 +1,7 @@
 import {describePickupEstimate} from 'paguemenos-cli/fulfillment-timing';
 import {currency, retailerNames, itineraryText} from './basket-display.js';
 import {describePickupStop} from 'paguemenos-cli/pickup-plans';
-import {publishedAddress} from './stock-coverage.js';
+import {localCoverage, publishedAddress} from './stock-coverage.js';
 import {describeBasketGenerics} from './basket-generics.js';
 import {clarifyLookup} from './name-choices.js';
 import {releaseCheckMarker} from './monitoring.js';
@@ -218,6 +218,26 @@ export function toolReply(name, args, value) {
 
 const addressGuidance = 'Ao identificar uma filial, transcreva o endereço publicado. Preserve abreviações de bairro e omita componentes ausentes.';
 
+function localRangeGuidance(results, canExpand) {
+  const lines = [];
+  for (const result of results) {
+    const coverage = localCoverage(result);
+    const name = retailerNames[result.retailerId];
+    const incomplete = result.stockIncomplete || result.purchase?.stockIncomplete;
+    if (coverage?.allZero && coverage.stockUnknown === false && !incomplete && coverage.checkedStores > 0) {
+      const count = coverage.checkedStores;
+      const reach = Number.isFinite(coverage.radiusKm)
+        ? ', com a mais distante a ' + coverage.radiusKm.toLocaleString('pt-BR') + ' km em linha reta' : '';
+      lines.push('A ' + name + ' informou saldo físico zero em ' + count + (count === 1 ? ' filial' : ' filiais') + reach + '.');
+    } else if (!coverage || coverage.stockUnknown || incomplete) {
+      lines.push('A cobertura do estoque físico da ' + name + ' ficou sem confirmação.');
+    }
+  }
+  lines.push(canExpand ? 'Pergunte se a pessoa quer ampliar a busca para 25 km e aguarde a resposta.' :
+    'Informe as opções de retirada confirmadas e encerre a busca local.');
+  return lines.join(' ');
+}
+
 function expandedGuidance(wider) {
   const lines = ['Busca ampliada até ' + wider.radiusKm + ' km em linha reta.'];
   if (Number.isSafeInteger(wider.checkedStores)) lines.push('Filiais consultadas nesse alcance: ' + wider.checkedStores + '.');
@@ -328,7 +348,10 @@ export function shoppingReply(response) {
   if (!awaitingPack && outcomes.some(row => row.fixedStore)) {
     guidance.fixedStoreGuidance = 'A consulta à filial escolhida terminou. Responda agora sobre essa filial e encerre o turno. Verifique outra loja apenas se a pessoa solicitar essa busca. Não faça outra chamada para procurar uma alternativa por iniciativa própria. Use o nome e endereço em fixedStore.branch. Para offered, diga “Segundo o site, dá para retirar a quantidade pedida nessa loja”. Para not_offered, diga que o site não ofereceu retirada nessa loja. Para unconfirmed ou lookup_failed, informe que a retirada ficou sem confirmação. Se faltarem distâncias, limite a afirmação de proximidade às lojas com distância conhecida.';
   }
-  if (!awaitingPack && !wider && data.checkedRetailers && data.scope === 'whole_basket_per_retailer') {
+  if (!awaitingPack && !wider && data.results && data.coverage && outcomes.some(row => localCoverage(row)?.allZero) &&
+      !outcomes.some(row => row.fixedStore || row.fixedBranchId)) {
+    guidance.retailerGuidance = localRangeGuidance(outcomes, data.coverage.canExpand);
+  } else if (!awaitingPack && !wider && data.checkedRetailers && data.scope === 'whole_basket_per_retailer') {
     guidance.retailerGuidance = data.coverage?.canExpand
       ? 'A consulta local confirmou zero em todas as redes selecionadas. Informe a cobertura e pergunte se a pessoa quer ampliar para 25 km. Aguarde a resposta.'
       : 'Responda com os resultados locais das redes selecionadas e encerre a busca. Informe a disponibilidade confirmada e qualquer informação pendente.';
@@ -410,7 +433,8 @@ export function createServer(monitor = null) {
       const response = toolReply(name,args,value);
       const referenceEvidence = name === 'compare' && (value.results ?? [value]).some(row =>
         referenceChoiceTables(row).length || unverifiedEquivalents(row).length || (row.tables ?? [row]).some(t=>t.registeredPresentation));
-      return referenceEvidence || value.expandedSearch || value.purchase?.expandedSearch ? shoppingReply(response) : response;
+      const localRange = name === 'compare' && value.results?.some(row => localCoverage(row)?.allZero);
+      return referenceEvidence || localRange || value.expandedSearch || value.purchase?.expandedSearch ? shoppingReply(response) : response;
     });
   }
   return server;

@@ -33,6 +33,21 @@ test('a zero-stock chain cannot trigger wider searches when another chain offers
   assert.deepEqual(single.coverage,zero);
 });
 
+test('pickup blocks a wider basket even when every physical observation is zero', async()=>{
+  const zero={checkedStores:30,radiusKm:3,stockUnknown:false,allZero:true,canExpand:true};
+  const calls=[];
+  const plan=async(id,lines,opts)=>{
+    calls.push(Boolean(opts.expandSearch));
+    const coverage=id==='drogasil'?zero:{...zero,canExpand:false,expansionBlockedByCheckout:true};
+    return {status:'unfilled',coverage};
+  };
+  const result=await planSelectedBaskets({retailers:chains,origin,items:[items[0]],expandSearch:true},{plan});
+  assert.equal(result.coverage.canExpand,false);
+  assert.equal(result.coverage.checkedStores,90);
+  assert.ok(result.results.every(r=>!r.coverage.canExpand));
+  assert.deepEqual(calls,[false,false,false]);
+});
+
 test('confirmed zeros across two directories expand only the chain that has farther branches', async () => {
   const retailers = ['paguemenos','drogariasaopaulo'];
   const calls = [];

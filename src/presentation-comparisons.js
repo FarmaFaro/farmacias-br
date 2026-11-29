@@ -3,7 +3,7 @@ import {validGtin} from 'paguemenos-cli/vtex';
 import {compareOffers} from 'paguemenos-cli/compare';
 import {retailerQuestion} from './name-choices.js';
 import {providers} from './providers.js';
-import {basketCoverage, expandedBranches} from './stock-coverage.js';
+import {basketCoverage, expandedBranches, localCoverage, scopeExpansion} from './stock-coverage.js';
 
 function closestBranch(results) {
   const branches = results.map(group => ({retailerId:group.retailerId, ...group.fixedStore?.branch}));
@@ -83,15 +83,12 @@ export async function compareSelection(args, {sources=providers, comparePartner=
   if (!grouped) return results[0];
 
   const location = options.zipcode || options.coordinates;
-  const coverageFor = groups => basketCoverage(groups.map(group => ({
-    coverage:group.coverage ?? group.purchase?.coverage, stockIncomplete:group.stockIncomplete ?? group.purchase?.stockIncomplete,
-  })), options.store);
-  let coverage = location ? coverageFor(results) : null;
+  let coverage = location ? basketCoverage(results, options.store) : null;
   const expandEligible = multi && options.expandSearch && coverage?.canExpand;
   if (expandEligible) {
-    results = await Promise.all(results.map(group => (group.coverage ?? group.purchase?.coverage)?.canExpand
+    results = await Promise.all(results.map(group => localCoverage(group)?.canExpand
       ? lookup(group.retailerId, true) : group));
-    coverage = coverageFor(results);
+    coverage = basketCoverage(results, options.store);
   }
   const expandedSearch = expandedBranches(results,expandEligible);
   if (coverage && expandedSearch) {
@@ -100,5 +97,5 @@ export async function compareSelection(args, {sources=providers, comparePartner=
   const failures = results.filter(group => group.status === 'source_failed').length;
   const partial = results.some(group => group.status==='partial');
   return {retailers:ids, status:failures===ids.length ? 'source_failed' : failures || partial ? 'partial' : 'checked',
-    results, ...(coverage && {coverage}), ...(expandedSearch && {expandedSearch}), ...(options.store==='nearest' && {nearestAmongSelected:closestBranch(results)})};
+    results:coverage ? results.map(group=>scopeExpansion(group,coverage.canExpand)) : results, ...(coverage && {coverage}), ...(expandedSearch && {expandedSearch}), ...(options.store==='nearest' && {nearestAmongSelected:closestBranch(results)})};
 }

@@ -165,7 +165,7 @@ export function toolReply(name, args, value) {
     const conclusion = 'As fichas das redes consultadas deixam em aberto se as apresentações abaixo são a mesma caixa ou se alguma é exclusiva de uma rede.';
     const text = ['Confira os nomes, as apresentações e os princípios ativos descritos por cada rede. A equivalência entre elas está a confirmar.'];
     if (name === 'info') {
-      structuredContent = {...structuredContent, presentationConclusion:conclusion};
+      structuredContent = {presentationConclusion:conclusion, presentationConflicts:data.presentationConflicts, ...structuredContent};
       text.unshift(conclusion);
     }
     for (const conflict of data.presentationConflicts) {
@@ -179,7 +179,7 @@ export function toolReply(name, args, value) {
       text.push(lines.join('\n'));
     }
     text.push(name === 'info'
-      ? 'Para perguntas sobre equivalência ou exclusividade, abra a resposta com presentationConclusion e cite o que cada ficha diz. A causa da divergência é desconhecida. Encerre com o que as fontes permitem concluir.'
+      ? 'Para perguntas sobre equivalência ou exclusividade, abra a resposta com presentationConclusion e cite o que cada ficha diz. Uma bula descreve a apresentação do fabricante. Para atribuí-la à oferta divergente, é preciso confirmar a embalagem naquela rede. A causa da divergência é desconhecida. Encerre com o que as fontes permitem concluir.'
       : 'Apresente as diferenças publicadas. Para estas fichas, deixe em aberto se é a mesma caixa ou se alguma rede tem exclusividade.');
     content.push({type:'text', text:text.join('\n\n')});
   }

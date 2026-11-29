@@ -10,7 +10,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 const run = promisify(execFile);
 const entry = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const ids = ['drogasil','paguemenos','drogariasaopaulo'];
-const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina', 'Dimorf 30 mg com 60 unidades'];
+const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina', 'Dimorf 30 mg 60 unidades'];
 const client = new ReleaseCheckClient({name:'selected-facts-check',version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :

@@ -10,7 +10,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 const run = promisify(execFile);
 const entry = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const ids = ['drogasil','paguemenos','drogariasaopaulo'];
-const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina'];
+const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina', 'Dimorf 30 mg com 60 unidades'];
 const client = new ReleaseCheckClient({name:'selected-facts-check',version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
@@ -22,7 +22,12 @@ function verify(data, retailers) {
   assert.deepEqual(data.results.map(x=>x.retailerId),retailers);
   for (const group of data.results) {
     assert.deepEqual(group.results.map(row=>row.query),queries);
-    const [brand, ingredient, morphine] = group.results;
+    const [brand, ingredient, morphine, exactPack] = group.results;
+    if (group.retailerId !== 'drogasil') {
+      assert.equal(exactPack.status,'matches',group.retailerId);
+      assert.ok(exactPack.products.every(p => /30\s*mg\b/i.test(p.name) &&
+        /60\s+(?:cápsulas|comprimidos)\b/i.test(p.name)));
+    }
     assert.equal(morphine.status, 'matches');
     assert.ok(morphine.products.some(row => row.gtin && row.name && row.source));
     for (const row of [brand,ingredient]) {
@@ -74,6 +79,10 @@ function verify(data, retailers) {
     }
   }
   if (hasSP && retailers.includes('paguemenos')) {
+    const exact = data.presentationConflicts?.find(row => row.queryIndex === 3);
+    assert.ok(exact?.listings.some(p => /cápsulas/i.test(p.name)) &&
+      exact.listings.some(p => /comprimidos/i.test(p.name)),
+      'show both conflicting titles when asked about the explicit unit count');
     const rows = data.results.flatMap(group => group.results[2].products);
     const capsules = rows.find(row => /30\s*mg.*60\s+cápsulas/i.test(row.name));
     const tablets = rows.find(row => capsules?.gtin === row.gtin && /60\s+comprimidos/i.test(row.name));
@@ -90,9 +99,11 @@ try {
   await client.connect(transport);
   for (const id of ids) {
     const bin = fileURLToPath(new URL('../node_modules/.bin/'+id,import.meta.url));
+    // The fourth pack is a comparison between the two partner listings.
+    const standaloneQueries = id === 'drogasil' ? queries.slice(0,3) : queries;
     let stdout;
     try {
-      ({stdout} = await run(process.execPath,[bin,'info',...queries],{timeout:180000,maxBuffer:4*1024*1024}));
+      ({stdout} = await run(process.execPath,[bin,'info',...standaloneQueries],{timeout:180000,maxBuffer:4*1024*1024}));
       assert.notEqual(id,'drogariasaopaulo','expected a partial match on manufacturer');
     } catch (error) {
       if (id !== 'drogariasaopaulo' || error.code !== 2) throw error;

@@ -18,7 +18,8 @@ assert.deepEqual(launcher.args,['--yes',pkg,'--','farmacias-mcp']);
 for (const client of ['.codex-plugin','.claude-plugin']) assert.equal(readJson(folder+client+'/plugin.json').version,version);
 
 const sha = pinned[1];
-execFileSync('git',['fetch','--quiet','--no-tags','--depth=1','https://github.com/godely/farmacias-br.git',sha]);
+// A shallow fetch here would also truncate ancestry for other worktrees sharing this repository.
+execFileSync('git',['fetch','--quiet','--no-tags','--no-write-fetch-head','https://github.com/godely/farmacias-br.git',sha]);
 execFileSync('git',['diff','--exit-code',sha,'HEAD','--','bin','src','package.json','package-lock.json'],{stdio:'inherit'});
 const client = new Client({name:'plugin-runtime-check',version:'1'});
 try {

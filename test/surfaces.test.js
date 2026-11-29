@@ -448,3 +448,18 @@ test('an identification-only retailer contributes a product name without a compe
   assert.doesNotMatch(result.content[0].text,/Drogasil|9,99|81128|código/i);
   assert.equal(result.structuredContent.reference.referencePriceBRL,9.99);
 });
+
+test('the barcode conflict prompt names both boxes and keeps internal identifiers out of the answer', () => {
+  const choice={status:'presentation_unconfirmed',question:'Qual dessas caixas você quer?',candidates:[
+    {name:'Exemplo 2 mg 20 comprimidos',sku:'148732'},
+    {name:'Exemplo 2 mg 30 comprimidos',sku:'284673'}]};
+  for (const [name,data] of [['prices',choice],['baskets',{results:[{pending:[choice]},{pending:[choice]}]}]]) {
+    const result=toolReply(name,{},data);
+    assert.equal(result.structuredContent.interaction,'awaiting_pack_choice');
+    const text=result.content[0].text;
+    assert.match(text,/20 comprimidos/);
+    assert.match(text,/30 comprimidos/);
+    assert.doesNotMatch(text,/148732|284673|R\$|\bSKU\b/);
+    assert.equal(text.split('Qual dessas caixas').length,2);
+  }
+});

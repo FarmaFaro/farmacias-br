@@ -6,7 +6,7 @@ import {planSelectedBaskets, purchaseSchema} from './named-baskets.js';
 import { compareBaskets } from './baskets.js';
 import { retailerBasket, retailerComparison, catalogInfo, catalogType, requestsDrops } from 'drogasil-cli/retailer-workflows';
 import { alternativeNames } from 'drogasil-cli/medication-catalog';
-import { compareRetailPrices, readSnapshot } from 'drogasil-cli';
+import { agreeOnRetailPack, compareRetailPrices, readSnapshot, samePack } from 'drogasil-cli';
 import { snapshotFieldsSchema, snapshotQueriesSchema } from 'drogasil-cli/mcp-tools';
 import { providers } from './providers.js';
 import { nameChoices, choiceFollowup, clarifyLookup, retailerQuestion } from './name-choices.js';
@@ -63,7 +63,11 @@ export const schemas = {
     .refine(v=>!(v.zipcode && v.coordinates),'Informe apenas uma origem'),
   basket: withLocation({retailer:partner, items:z.array(z.strictObject({sku,
     sellerId:z.string().trim().min(1).max(100).optional(), quantity:z.number().int().min(1).max(1000).default(1)})).min(1).max(20)}),
-  baskets: withLocation({retailers:selection,items:z.array(z.strictObject({gtin:z.string().refine(validGtin),quantity:z.number().int().min(1).max(1000).default(1),sellers:z.partialRecord(retailer,z.string()).optional()})).min(1).max(20)}),
+  baskets: withLocation({retailers:selection,items:z.array(z.strictObject({
+    gtin:z.string().refine(validGtin), quantity:z.number().int().min(1).max(1000).default(1),
+    sellers:z.partialRecord(retailer,z.string()).optional(), selectedPack:z.strictObject({retailer,sku}).optional(),
+  })).min(1).max(20)}).refine(v=>v.items.every(item=>!item.selectedPack || v.retailers.includes(item.selectedPack.retailer)),
+    'Escolha uma apresentação de uma das redes consultadas'),
   info: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), scope:infoScope.default('catalog'), queries:infoQueries,
     page:infoPage.default(1), limit:infoLimit.default(20)})
     .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione a rede ou as redes para a consulta'),
@@ -77,9 +81,8 @@ export const schemas = {
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
-  prices: optionalLocation({ query, retailer: retailer.optional().describe('One target retailer for a name, or the retailer owning a supplied numeric SKU'),
-    includeGenerics: z.boolean().default(false), retailers: selection.optional() })
-    .refine(v => !v.retailer || !v.retailers || /^\d+$/.test(v.query), 'Para um nome, selecione uma rede ou uma lista de redes'),
+  prices: optionalLocation({ query, retailer: retailer.optional().describe('The original pharmacy for a name or local product number. With retailers, use it to identify the pack and quote the selected pharmacies.'),
+    includeGenerics: z.boolean().default(false), retailers: selection.optional() }),
 };
 const stockEvidence = { drogasil: 'branch_quantity', paguemenos: 'fulfillment_quote',
   drogariasaopaulo: 'fulfillment_quote' };
@@ -246,29 +249,55 @@ export async function getStock(args, sources = providers) {
   return { retailerId: retailer, evidence, status: failures === rows.length ? 'source_failed' : failures || incomplete ? 'partial' : 'checked', offers, ...(branchInventory && {branchInventory}) };
 }
 
-export async function comparePrices(args, { compare = compareRetailPrices, sources = providers } = {}) {
+export async function comparePrices(args, { compare = compareRetailPrices, sources = providers, comparePartner = retailerComparison } = {}) {
   const { query, zipcode, coordinates, retailer, retailers:selection, includeGenerics } = schemas.prices.parse(args);
   const numeric = /^\d+$/.test(query);
   const retailers = selection ?? (retailer && !numeric ? [retailer] : retailerIds);
   const localCode = numeric && (retailer !== undefined || !validGtin(query));
-  let reference = query;
-  if (localCode) {
+  let reference = query, referenceProduct;
+  const namedOrigin = !numeric && Boolean(retailer && selection);
+  let ownerSku = query;
+  if (namedOrigin) {
+    const input = {query, retailer, includeGenerics:false};
+    let found;
+    try {
+      found = retailer === 'drogasil' ? await sources[retailer].compare(input) : await comparePartner(input,sources[retailer]);
+    } catch {
+      return {status:'source_failed', referenceRetailer:retailer, verifiedOffers:[], onlineOffers:[]};
+    }
+    const candidates = found.candidates ?? found.products ?? [];
+    const skus = [...new Set(candidates.map(row => String(row.sku)))];
+    if (found.status !== 'matches' || skus.length !== 1 || !/^\d+$/.test(skus[0])) {
+      return {...found, status:found.status === 'matches' ? 'choose_reference' : found.status,
+        referenceRetailer:retailer, candidates, verifiedOffers:[], onlineOffers:[]};
+    }
+    ownerSku = skus[0];
+  }
+  if (localCode || namedOrigin) {
     const owner = retailer ?? (retailers.length === 1 ? retailers[0] : null);
     if (!owner) return {status:'requires_retailer', retailers, question:retailerQuestion};
-    const product = await getProduct({ retailer:owner, sku:query }, sources);
+    let product;
+    try { product = await getProduct({retailer:owner,sku:ownerSku}, sources); }
+    catch { return {status:'source_failed',referenceRetailer:owner,verifiedOffers:[],onlineOffers:[]}; }
     if (!product.products.length) return product;
     const codes = [...new Set(product.products.map(row => row.gtin))];
     if (codes.length !== 1 || !validGtin(codes[0])) return { status: 'unconfirmed_gtin', reference: product };
+    const pack = agreeOnRetailPack(product.products);
+    if (!pack.product || !product.products.every(row => samePack(pack.product,row))) {
+      return {status:'presentation_unconfirmed', candidates:product.products.map(({sku,name,type}) => ({sku,name,type})),
+        question:'Qual apresentação aparece na embalagem?', verifiedOffers:[], onlineOffers:[]};
+    }
+    referenceProduct = {...pack.product,retailer:sources[owner].name};
     reference = codes[0];
   }
   let result;
   try {
-    result = await compare(reference, { zipcode, coordinates, retailers: retailers.filter(id=>id!=='drogasil').map(id=>sources[id]), includeDrogasil:retailers.includes('drogasil'), includeGenerics });
+    result = await compare(reference, { referenceProduct, zipcode, coordinates, retailers: retailers.filter(id=>id!=='drogasil').map(id=>sources[id]), includeDrogasil:retailers.includes('drogasil'), includeGenerics });
   } catch (error) {
-    if (numeric) throw error;
+    if (numeric || namedOrigin) throw error;
     result = { status: 'source_failed', issues: [{ retailer: 'Drogasil', status: 'reference_lookup_failed' }] };
   }
-  if (numeric || !['source_failed','no_reference'].includes(result.status)) return result;
+  if (numeric || namedOrigin || !['source_failed','no_reference'].includes(result.status)) return result;
 
   // Other catalogs may list a presentation missing from the primary catalog.
   // A search hit is only a candidate until the user identifies the pack.

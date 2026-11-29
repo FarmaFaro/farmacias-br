@@ -39,11 +39,20 @@ async function partnerEvidence(retailer, cep) {
   if (retailer==='drogariasaopaulo') assert.ok(branch.checkoutPointId, 'A filial precisa publicar sua conta e código');
   const isBranch = id => retailer==='drogariasaopaulo' ? id===branch.checkoutPointId :
     new RegExp('^paguemenos0*'+branch.id+'_','i').test(id);
+  const locality = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
   for(const offer of offers) {
     const quote=await checkout.local(offer,cep,1);
     assert.ok(['available','unavailable'].includes(quote.localStatus),'Direct checkout must establish a delivery or pickup outcome');
     const points=quote.methods.filter(m=>m.channel==='pickup-in-point' && isBranch(m.pickupPointId));
-    direct.set(offer.sku+':'+offer.sellerId,points.map(p=>p.pickupPointId));
+    const verified=points.filter(p=>{
+      if (p.pickupAddressConflict) return false;
+      const city=locality(p.address?.city), state=locality(p.address?.state);
+      const storeCity=locality(branch.address?.city), storeState=locality(branch.address?.state);
+      return (!city || !storeCity || city===storeCity) &&
+        (!/^[A-Z]{2}$/.test(state) || !/^[A-Z]{2}$/.test(storeState) || state===storeState);
+    });
+    direct.set(offer.sku+':'+offer.sellerId,{ids:verified.map(p=>p.pickupPointId),
+      status:verified.length ? 'offered' : points.length ? 'unconfirmed' : 'not_offered'});
   }
   return {branch, direct};
 }
@@ -57,8 +66,8 @@ function checkPartner(result, {branch, direct}, label) {
     const expected=direct.get(row.sku+':'+row.sellerId);
     assert.ok(expected,label);
     assert.equal(row.branchQuantity,null,label);
-    assert.equal(row.pickupAtStore,expected.length?'offered':'not_offered',label);
-    assert.deepEqual([...new Set(row.methods.map(m=>m.pickupPointId))].sort(),[...new Set(expected)].sort(),label);
+    assert.equal(row.pickupAtStore,expected.status,label);
+    assert.deepEqual([...new Set(row.methods.map(m=>m.pickupPointId))].sort(),[...new Set(expected.ids)].sort(),label);
   }
 }
 

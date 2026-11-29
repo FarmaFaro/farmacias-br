@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {medicationInfo, schemas} from '../src/index.js';
 import {observations} from '../src/monitoring.js';
+import {toolReply} from '../src/server.js';
 
 const ids = ['drogasil','paguemenos','drogariasaopaulo'];
 const queries = ['Primeira marca','Segunda marca'];
@@ -79,4 +80,64 @@ test('an empty local catalog remains a completed check even if another returns p
   const result = await medicationInfo({retailers:ids,queries},sources);
   assert.equal(result.status,'checked');
   assert.deepEqual(result.results[1].results.map(row => row.status),['no_match','no_match']);
+});
+
+test('factual comparisons retain source labels for each query and each selected pharmacy', async () => {
+  const gtin = '012345678905';
+  const terms = ['Cápsulas', 'Comprimidos', 'Escassa', 'Sem código', 'Ausente'];
+  const card = (id, term) => ({
+    sku:'12', gtin:term === 'Sem código' ? null : gtin,
+    name:term === 'Escassa' ? 'Marca' : 'Marca 10 mg 30 ' +
+      (term === 'Cápsulas' && id === 'drogariasaopaulo' ? 'cápsulas' : 'comprimidos'),
+    productUrl:'https://example.com/' + id,
+  });
+  for (let mask = 1; mask < 8; mask++) {
+    const retailers = ids.filter((_, i) => mask & (1 << i)).reverse();
+    const calls = [];
+    const rows = (id, term) => { calls.push([id, term]); return term === 'Ausente' ? [] : [card(id, term)]; };
+    const sources = Object.fromEntries(retailers.map(id => [id, id === 'drogasil' ? {
+      info: async ([q]) => ({results:[{query:q, products:rows(id,q).map(row => ({...row,source:row.productUrl}))}]}),
+    } : {facts:async q => rows(id,q)}]));
+    const args = {queries:terms,retailers};
+    const result = await medicationInfo(args,sources);
+    assert.deepEqual(calls.sort(), retailers.flatMap(id => terms.map(term => [id,term])).sort());
+    assert.equal(result.status,'checked');
+    const conflicts = result.presentationConflicts ?? [];
+    const hasMismatch = retailers.length > 1 && retailers.includes('drogariasaopaulo');
+    assert.deepEqual(conflicts.map(c => c.queryIndex), [
+      ...(hasMismatch ? [0] : []), ...(retailers.length > 1 ? [2] : []),
+    ]);
+    for (const c of conflicts) {
+      assert.equal(c.query, terms[c.queryIndex]);
+      assert.deepEqual(c.listings.map(row => row.retailerId),retailers);
+      assert.ok(c.listings.every(row => row.productUrl === 'https://example.com/' + row.retailerId));
+    }
+    if (hasMismatch) {
+      const reply = toolReply('info',args,result).content[0].text;
+      assert.match(reply,/30 cápsulas/);
+      assert.match(reply,/30 comprimidos/);
+      assert.match(reply,/equivalência.*a confirmar/);
+      assert.ok(!reply.includes(gtin));
+    }
+    if (retailers.length > 1) assert.equal(conflicts.at(-1).reason,'incomplete_evidence');
+  }
+});
+
+test('a release conflict in the published fields survives identical titles and an unavailable third catalog', async () => {
+  const row = {sku:'27', gtin:'012345678905', name:'Exemplo 40 mg 30 comprimidos'};
+  const sources = {
+    paguemenos:{facts:async () => [{...row, facts:{'Tipo de Liberação':['Liberação prolongada']}}]},
+    drogariasaopaulo:{facts:async () => [{...row, facts:{'Tipo de Liberação':['Liberação imediata']}}]},
+    drogasil:{info:async () => {throw new Error('unavailable');}},
+  };
+  const args = {retailers:ids,queries:['Exemplo']};
+  const result = await medicationInfo(args,sources);
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.presentationConflicts[0].listings.map(row=>row.retailerId),ids.slice(1));
+  const response = toolReply('info',args,result);
+  const reply = response.content[0].text;
+  assert.ok(reply.startsWith(response.structuredContent.presentationConclusion));
+  assert.match(response.structuredContent.presentationConclusion,/em aberto.*mesma caixa.*exclusiva/);
+  assert.match(reply,/Liberação prolongada/);
+  assert.match(reply,/Liberação imediata/);
 });

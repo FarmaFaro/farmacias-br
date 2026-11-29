@@ -140,23 +140,24 @@ function termKey(value) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, '');
 }
 
-// Search listings remain grouped by pharmacy. A shared barcode can identify
-// conflicting published presentations even before someone asks for a price.
-function catalogPackConflicts(results) {
+// Compare listings from one query at a time. Preserve the titles and URLs each
+// pharmacy published, independently of the labels used by the pack verifier.
+function catalogPackConflicts(products, {reportIncomplete = false} = {}) {
   const byBarcode = new Map();
-  for (const {products} of results) {
-    for (const row of products) {
-      if (!validGtin(row.gtin ?? '')) continue;
-      if (!byBarcode.has(row.gtin)) byBarcode.set(row.gtin, []);
-      byBarcode.get(row.gtin).push(row);
-    }
+  for (const row of products) {
+    if (!validGtin(row.gtin ?? '')) continue;
+    if (!byBarcode.has(row.gtin)) byBarcode.set(row.gtin, []);
+    byBarcode.get(row.gtin).push(row);
   }
   const conflicts = [];
   for (const [gtin, rows] of byBarcode) {
     if (new Set(rows.map(row => row.retailerId)).size < 2) continue;
-    if (agreeOnRetailPack(rows).status !== 'presentation_unconfirmed') continue;
-    const listings = rows.map(({retailerId, name, productUrl, activeIngredients}) => ({retailerId, name, productUrl, activeIngredients}));
-    conflicts.push({gtin, status:'presentation_unconfirmed', listings});
+    const disputed = agreeOnRetailPack(rows).status === 'presentation_unconfirmed';
+    if (!disputed && !(reportIncomplete && rows.some(row => !samePack(row, row)))) continue;
+    const listings = rows.map(({retailerId, name, productUrl, activeIngredients, publishedFacts}) => ({
+      retailerId, name, productUrl, activeIngredients, ...(publishedFacts && {publishedFacts}),
+    }));
+    conflicts.push({gtin, status:'presentation_unconfirmed', ...(!disputed && {reason:'incomplete_evidence'}), listings});
   }
   return conflicts;
 }
@@ -204,7 +205,7 @@ export async function searchCatalog(args, sources = providers, clarify = nameCho
       return { retailerId: id, status: 'source_failed', products: [] };
     }
   }));
-  const conflicts = ids.length > 1 ? catalogPackConflicts(results) : [];
+  const conflicts = ids.length > 1 ? catalogPackConflicts(results.flatMap(group => group.products)) : [];
   return { page, limitPerRetailer: limit, results, ...(conflicts.length ? {presentationConflicts:conflicts} : {}) };
 }
 
@@ -329,6 +330,23 @@ export async function comparePrices(args, { compare = compareRetailPrices, sourc
     discovery: discovery.results.map(({ retailerId, status }) => ({ retailerId, status })) };
 }
 
+function factualPack(card, retailerId) {
+  const forms = card.forms ?? [card.form].filter(Boolean);
+  const routes = card.routes ?? [card.route].filter(Boolean);
+  const release = [card.release ?? []].flat();
+  const strengths = card.strengths ?? card.ingredients?.map(entry => entry.strength).filter(Boolean) ?? [];
+  const publishedFacts = {forms, routes, release, strengths};
+  const releaseLabel = release.map(value => value.replace(/^(prolongada|controlada|modificada|imediata|retardada)$/iu, 'liberação $1'));
+  return {
+    retailerId, name:card.name, gtin:card.gtin,
+    itemName:[card.name, ...forms, ...routes, ...releaseLabel, ...strengths].filter(Boolean).join(' '),
+    dosageForm:forms.join(' '), administrationRoute:routes.join(' '),
+    packageQuantities:card.packs ?? card.pack,
+    activeIngredients:card.activeIngredients ?? card.ingredients?.map(entry => entry.name),
+    productUrl:card.source, publishedFacts,
+  };
+}
+
 export async function medicationInfo(args, sources = providers) {
   const input = schemas.info.parse(args);
   const national = new Map();
@@ -352,7 +370,11 @@ export async function medicationInfo(args, sources = providers) {
   const failed = results.filter(group => group.status === 'source_failed').length;
   const status = failed === results.length ? 'source_failed' :
     results.some(group => group.status !== 'checked') ? 'partial' : 'checked';
-  return {retailers:input.retailers, status, results};
+  const conflicts = results.length > 1 ? input.queries.flatMap((query, queryIndex) => {
+    const cards = results.flatMap(group => group.results[queryIndex].products.map(card => factualPack(card, group.retailerId)));
+    return catalogPackConflicts(cards, {reportIncomplete:true}).map(conflict => ({query, queryIndex, ...conflict}));
+  }) : [];
+  return {retailers:input.retailers, status, results, ...(conflicts.length ? {presentationConflicts:conflicts} : {})};
 }
 
 async function retailerInfo(input, source, nationalInfo) {

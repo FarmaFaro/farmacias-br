@@ -281,6 +281,10 @@ test('reference-only choices survive a fixed-store lookup and a partial cross-ch
   assert.equal(scoped.structuredContent.nextAction,'clarify_presentation');
   assert.equal(scoped.structuredContent.storeScope,'fixed_branch');
   assert.equal(scoped.structuredContent.fixedStoreGuidance,undefined);
+  const question = scoped.structuredContent.referencePresentationQuestion;
+  assert.match(question, /^No catálogo de referência da Drogasil/);
+  assert.ok(question.includes(names.join(' ou ')));
+  assert.ok(scoped.content[0].text.startsWith(question));
   for (const name of names) assert.ok(scoped.content[0].text.includes(name));
   assert.deepEqual(scoped.structuredContent.tables[0].choices,[]);
   const pickup = {objective:'both',stopCount:1,totalBRL:8,stops:[{retailerId:'drogariasaopaulo',name:'Filial da Estação',
@@ -292,12 +296,25 @@ test('reference-only choices survive a fixed-store lookup and a partial cross-ch
       checkedRetailers:['paguemenos','drogariasaopaulo'],scope:'whole_basket_per_retailer',crossRetailerPlans:trip};
     const reply = shoppingReply(toolReply('plan_purchase',{},input));
     assert.equal(reply.structuredContent.nextAction,complete ? 'answer_with_plan' : 'clarify_presentation');
+    assert.equal(reply.structuredContent.referencePresentationQuestion, complete ? undefined : question);
     assert.equal(reply.structuredContent.crossRetailerPlans,trip);
     assert.match(reply.content[0].text,/Filial da Estação/);
     assert.match(reply.content[0].text,/Outro medicamento/);
     assert.match(reply.content[0].text,/catálogo de referência da Drogasil/);
     assert.deepEqual(JSON.parse(reply.content[1].text),reply.structuredContent);
   }
+});
+
+test('reference catalog questions deduplicate the same pack across chains and retain separate basket lines', () => {
+  const a = {query:'Marca A',status:'choose_reference',referenceCatalog:'drogasil',presentationChoices:['Marca A 10 mg','Marca A 20 mg']};
+  const b = {...a,query:'Marca B',presentationChoices:['Marca B 30 mL']};
+  const results = [{retailerId:'paguemenos',tables:[a,b]}, {retailerId:'drogariasaopaulo',tables:[a]}];
+  const multi = shoppingReply(toolReply('plan_purchase',{}, {results}));
+  assert.deepEqual(multi.structuredContent.referencePresentationQuestion.split('\n').slice(1),[
+    '• Marca A 10 mg ou Marca A 20 mg','• Marca B 30 mL','Qual apresentação devo procurar para cada item?',
+  ]);
+  const single = shoppingReply(toolReply('compare',{}, {retailerId:'paguemenos',...b}));
+  assert.match(single.structuredContent.referencePresentationQuestion,/Marca B 30 mL\. É essa a apresentação/);
 });
 
 test('a missing equivalent after the shopper chooses a pack explains why stock is unknown', () => {

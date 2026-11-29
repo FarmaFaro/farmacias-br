@@ -230,14 +230,42 @@ test('shared pickup addresses retain each offer and its individual fee', () => {
   const base={localStatus:'available',requestedQuantity:1,manufacturer:'Medquímica'};
   const point={channel:'pickup-in-point',pickupPointId:'one',distanceKm:0.8,address:{street:'Centro'}};
   const products=[{...base,sku:'1',pickupVerification:{status:'incomplete',unknownPoints:1},closestQuotedPickup:point,methods:[{...point,feeBRL:2}]},
-    {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]}];
+    {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]},
+    {...base,sku:'3',localStatus:'unavailable',fulfillmentReason:'no_method_for_origin',methods:[]}];
   const row=compactPartnerAlternatives({planningScope:'one_pack_alternatives',products,tables:[{choices:products}]});
   assert.equal(row.pickupPoints.length,1);
   assert.equal(row.pickupPoints[0].distanceKm,0.8);
-  const [first,second]=row.tables[0].choices;
+  const [first,second,third]=row.tables[0].choices;
+  assert.equal(third.fulfillmentReason,'no_method_for_origin');
+  assert.equal(third.branchQuantity,null);
   assert.equal(first.manufacturer,'Medquímica');
   assert.equal(first.pickupVerification.status,'incomplete');
   assert.equal(first.closestPickupPointId,'one'); assert.equal(second.closestPickupPointId,null);
   assert.equal(first.methods[0].feeBRL,2); assert.equal(second.methods[0].feeBRL,0);
   assert.equal(second.methods[1].channel,'delivery'); assert.equal(first.branchQuantity,null);
+});
+
+test('the selected offer follows its retailer, original presentation and quantity through the CLI and MCP', async () => {
+  const args = purchaseSchema.parse(planArgs(['Meu produto','--retailers','paguemenos,drogariasaopaulo',
+    '--sku','A=paguemenos:42@loja-a','--sku','A=drogariasaopaulo:99@loja-b',
+    '--quantity','A=2','--lat','-13','--lon','-44']));
+  const seen = [];
+  await planSelectedBaskets(args,{resolve:assert.fail, clarify:assert.fail, plan:async (id,[line]) => {
+    seen.push([id,line.query,line.selectedSku,line.sellerId,line.quantity]);
+    assert.equal(line.sellers,undefined);
+    return {status:'complete'};
+  }});
+  assert.deepEqual(seen,[
+    ['paguemenos','Meu produto','42','loja-a',2],
+    ['drogariasaopaulo','Meu produto','99','loja-b',2],
+  ]);
+  const [item] = args.items;
+  for (const wrong of [{drogasil:'loja-a'},{paguemenos:' '},{loja:'outro'}]) {
+    assert.equal(purchaseSchema.safeParse({...args,items:[{...item,sellers:wrong}]}).success,false);
+  }
+  assert.equal(purchaseSchema.safeParse({...args,items:[{...item,selectedSkus:{drogariasaopaulo:'99'}}]}).success,false);
+  assert.equal(purchaseSchema.safeParse({...args,retailers:['drogariasaopaulo']}).success,false);
+  const single = planArgs(['Meu produto','--retailer','paguemenos','--sku','A=42@loja-a','--lat','-13','--lon','-44']);
+  assert.deepEqual(purchaseSchema.parse(single).items[0],{query:'Meu produto',quantity:1,selectedSku:'42',sellers:{paguemenos:'loja-a'}});
+  assert.throws(()=>planArgs(['Meu produto','--sku','A=42@loja-a']),/rede/);
 });

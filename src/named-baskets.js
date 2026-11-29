@@ -4,9 +4,10 @@ import {quoteChosenOffers,quoteShoppingList,shoppingSource} from 'paguemenos-cli
 import {fixedStoreSource} from 'paguemenos-cli/compare';
 import {crossRetailerPlans} from 'paguemenos-cli/pickup-plans';
 import {providers} from './providers.js';
+import {basketGenericOutcomes} from './basket-generics.js';
 import {basketCoverage, expandedBranches} from './stock-coverage.js';
 export {basketCoverage} from './stock-coverage.js';
-import {nameChoices, choiceFollowup} from './name-choices.js';
+import {nameChoices, choiceFollowup, retailerQuestion} from './name-choices.js';
 
 const allRetailers = Object.keys(providers);
 
@@ -29,9 +30,12 @@ const origin = z.union([
   z.strictObject({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180)}),
 ]);
 const item = z.object({
-  query:z.string().trim().min(1), quantity:z.number().int().positive().optional(),
+  query:z.string().trim().min(1).describe('Copy this item as worded by the shopper, including form, release, dose and box size. Keep those words on a change of location or generic consent.'),
+  quantity:z.number().int().positive().optional(),
   selectedSku:sku.optional(), selectedSkus:z.partialRecord(retailerId,sku).optional()
-    .describe('Local SKU by retailer for preferences retained from an earlier result.'),
+    .describe('Previously selected by the shopper at that retailer. Generic consent or a candidate returned by the catalog is not a selection.'),
+  sellers:z.partialRecord(z.enum(['paguemenos','drogariasaopaulo']), z.string().trim().min(1).max(100)).optional()
+    .describe('Seller of the previously chosen offer, keyed by its retailer.'),
   includeGenerics:z.boolean().optional(), genericOnly:z.boolean().optional(), brand:z.string().trim().min(1).optional(),
 });
 
@@ -49,15 +53,20 @@ export const purchaseSchema = z.strictObject({
     const path=['items',i];
     if (line.genericOnly && (line.brand || line.includeGenerics===false))
       issue('Preferências de marca e genérico incompatíveis.', path);
-    if (line.selectedSku && line.selectedSkus) issue('Escolha apenas um formato de seleção de SKU.',path);
-    if (Object.keys(line.selectedSkus ?? {}).some(id=>!ids.includes(id))) issue('SKU de rede fora da seleção.',path);
+    if (line.selectedSku && line.selectedSkus) issue('Escolha uma apresentação por item em cada farmácia.',path);
+    for (const id of Object.keys(line.sellers ?? {})) {
+      const single = ids.length === 1 && (line.selectedSku || /^\d+$/.test(line.query));
+      if (!ids.includes(id) || !(line.selectedSkus?.[id] || single))
+        issue('Vincule a oferta à apresentação escolhida na mesma rede.', [...path,'sellers',id]);
+    }
+    if (Object.keys(line.selectedSkus ?? {}).some(id=>!ids.includes(id))) issue('A apresentação escolhida pertence a outra farmácia.',path);
   }
 });
 
 function localItems(items,id) {
-  return items.map(({selectedSkus,selectedSku,...line})=>{
+  return items.map(({selectedSkus,selectedSku,sellers,...line})=>{
     const chosen=selectedSkus?.[id] ?? selectedSku;
-    return {...line,...(chosen && {selectedSku:chosen}),...(/^\d+$/.test(line.query) && selectedSkus?.[id] && {query:chosen})};
+    return {...line,...(sellers?.[id] && {sellerId:sellers[id]}),...(chosen && {selectedSku:chosen}),...(/^\d+$/.test(line.query) && selectedSkus?.[id] && {query:chosen})};
   });
 }
 
@@ -91,6 +100,8 @@ export function compactPartnerAlternatives(result) {
     return {sku, gtin, sellerId, seller, name, type, currentPrice, listPrice, currency,
       productUrl, priceScope, observedAt, localStatus, requestedQuantity, matchBasis,
       ...(product.manufacturer && {manufacturer:product.manufacturer}),
+      ...(product.role && {role:product.role}),
+      ...(product.fulfillmentReason && {fulfillmentReason:product.fulfillmentReason}),
       ...(product.pickupVerification && {pickupVerification:product.pickupVerification}),
       ...(product.pickupAtStore && {pickupAtStore:product.pickupAtStore}),
       branchQuantity:null, closestPickupPointId:product.closestQuotedPickup?.pickupPointId ?? null, methods};
@@ -110,7 +121,7 @@ function withCatalogMisses(retailerId, result, items) {
   return misses.length ? {...result, catalogMisses:misses} : result;
 }
 
-export async function planSelectedBaskets(args,{resolve=resolveMedication, plan:customPlan, clarify=nameChoices, providers:retailersById=providers}={}) {
+async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clarify=nameChoices, providers:retailersById=providers}={}) {
   const {items,retailer}=args;
   const ids=selectedRetailers(args);
   const sources = new Map();
@@ -126,7 +137,7 @@ export async function planSelectedBaskets(args,{resolve=resolveMedication, plan:
   });
   if (ids.length > 1 && items.some(line => line.selectedSku ||
       (/^\d+$/.test(line.query) && ids.some(id => !line.selectedSkus?.[id])))) {
-    return {status:'requires_retailer', question:'De qual farmácia é esse produto?', results:[]};
+    return {status:'requires_retailer', question:retailerQuestion, results:[]};
   }
   for (const [index, line] of items.entries()) {
     if (line.selectedSku || ids.every(id => line.selectedSkus?.[id]) || /^\d+$/.test(line.query)) continue;
@@ -194,11 +205,19 @@ export async function planSelectedBaskets(args,{resolve=resolveMedication, plan:
     results:summaries, ...(expandedSearch && {expandedSearch}), ...(ids.length > 1 && comparison && {crossRetailerPlans:overall})};
 }
 
+export async function planSelectedBaskets(args, dependencies) {
+  const data = await planBasket(args, dependencies);
+  const genericOutcomes = basketGenericOutcomes(data, args.items, args.retailer);
+  return genericOutcomes.length ? {...data, genericOutcomes} : data;
+}
+
 export const purchaseDescription =
-  'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Send the names as given, including brand and presentation. This tool resolves all products and obtains the checkout quotes itself. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
+  'Before the catalog responds, use only the medication names supplied by the shopper, including in progress messages. For authorized alternatives say “genéricos”. Name an ingredient or generic product only once the catalog identifies it for the requested brand and presentation. ' +
+  'When referencePresentationQuestion is present, ask it with its named catalog source and wait for the pack choice. ' +
+  'For local shopping and stock use plan_purchase once for the entire named basket after generic preferences are settled. Copy each product phrase from the shopping request, including words such as “comuns”, “sublingual” or “caixa com 30”. Changing location or generic consent keeps the original query for each item. This tool resolves all products and obtains the checkout quotes itself. Use genericOutcomes to report the authorized generic search for each item. Incomplete presentation evidence is a final finding for this search. A second comparison is unnecessary. Make it the first shopping call, including for a refresh or an item preference from a previous table. ' +
   'No pharmacy named or “qualquer uma” means all three: omit retailer and retailers. Use retailer only for a chain the shopper actually chose, and retailers for a chosen group. ' +
   'Keep that scope through clarification of pack size, dose, and generic preferences. A catalog used for clarification does not set the shopping scope. ' +
   'For “na minha loja mais próxima” set store to nearest and check one directory branch per selected chain. Use fixedStore for the branch identity and pickupAtStore for the outcome. A missing pickup offer at that store does not establish zero units. Once a fixed branch is checked, answer for it and finish. Check additional branches only if the shopper asks for them. For the nearest place offering pickup omit store. ' +
-  'Use the manufacturer as supplied, including a short name such as “Prati”, when the shopper specifically requests it. On choose_manufacturer, ask which of the returned manufacturer names they mean. Preserve one item per requested medication, with brand choices and quantity. Retain local product selections by retailer in selectedSkus. ' +
+  'Use the manufacturer as supplied, including a short name such as “Prati”, when the shopper specifically requests it. On choose_manufacturer, ask which of the returned manufacturer names they mean. Preserve one item per requested medication, with brand choices and quantity. For a retained choice, send its original name, quantity and selectedSkus by retailer. Include its sellerId in the corresponding sellers entry when present. Report a withdrawn choice and let the shopper choose again. ' +
   'For a multi-chain basket lead with a complete crossRetailerPlans plan, naming each store and what to pick up there. Empty completeRetailers only concerns each chain alone. When two plans differ, show the savings and extra stops. Compare verified product subtotals. When a table says needsSelection, ask about its unresolved presentation before using those rows in a different plan. '+
   'When a basket is incomplete, use partialBasket to name the confirmed stops, state how many items they cover and explain the pending items by chain. Compare subtotals only when both trips cover the same items. For each catalogMisses entry, report only the requested presentation at that retailer. Its branch stock is unverified. Wait for the shopper to request another presentation before looking it up or quoting it. For a multi-chain result use every retailer result including failures. For one partner chain lead with pickupPlans for its verified stores. Compare fewest stores and lowest product subtotal. Report searchLimited or failed quotes as partial coverage. Quote branch quantities only from reported stock for that branch. A partner checkout confirms pickup of the requested packs. When a branch snapshot is present, include its observation time.';

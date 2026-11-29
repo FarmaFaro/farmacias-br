@@ -1,6 +1,7 @@
-import {samePack} from 'drogasil-cli';
+import {agreeOnRetailPack, samePack} from 'drogasil-cli';
 import {validGtin} from 'paguemenos-cli/vtex';
 import {compareOffers} from 'paguemenos-cli/compare';
+import {retailerQuestion} from './name-choices.js';
 import {providers} from './providers.js';
 import {basketCoverage, expandedBranches} from './stock-coverage.js';
 
@@ -35,7 +36,7 @@ async function referenceQueries(query, ids, owner, sources) {
   if (!barcode && ids.length===1 && (!owner || owner===ids[0])) return {references};
   let anchor;
   if (!barcode) {
-    if (!owner) return {status:'requires_retailer', question:'De qual farmácia é o produto que você indicou?'};
+    if (!owner) return {status:'requires_retailer', question:retailerQuestion};
     let identity;
     try { identity = await exactReference(owner, query, sources); }
     catch { identity = {status:'source_failed'}; }
@@ -49,8 +50,12 @@ async function referenceQueries(query, ids, owner, sources) {
     catch { return null; }
   }));
   if (!anchor) {
-    const packs = catalogs.filter(rows => rows?.length && rows.every(row => samePack(rows[0],row))).map(rows=>rows[0]);
-    if (packs.length && packs.every(row => samePack(packs[0],row))) anchor = packs[0];
+    const identity = agreeOnRetailPack(catalogs.flatMap((rows,i) => (rows ?? []).map(row => ({...row,retailer:targets[i]}))));
+    if (identity.candidates) {
+      targets.forEach((id,i) => references.set(id,catalogs[i]?.length ? identity : localReference(catalogs[i],null)));
+      return {references};
+    }
+    anchor = identity.product;
   }
   targets.forEach((id,index) => references.set(id,localReference(catalogs[index],anchor)));
   return {references};

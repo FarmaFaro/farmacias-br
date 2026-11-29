@@ -148,6 +148,26 @@ test('CLI, HTTP, HTTP MCP and stdio MCP expose the same registry', async t => {
         assert.ok(inputSchema.properties.coordinates && inputSchema.properties.zipcode, name);
         assert.ok(!inputSchema.required?.includes('zipcode'), name);
       }
+      assert.deepEqual(tools.find(t=>t.name==='compare_pharmacy_prices').inputSchema,
+        tools.find(t=>t.name==='pharmacy_prices').inputSchema);
+      for (const [name, extra] of [
+        ['pharmacy_info',{queries:['41283']}],
+        ['pharmacy_compare',{query:'41283',includeGenerics:false}],
+        ['plan_purchase',{items:[{query:'41283'}],origin:{latitude:0,longitude:0}}],
+        ['pharmacy_prices',{query:'41283'}],
+        ['compare_pharmacy_prices',{query:'41283'}],
+      ]) {
+        const result = await client.callTool({name,arguments:{retailers:active,...extra}});
+        assert.equal(result.isError,undefined,name);
+        assert.equal(result.structuredContent.status,'requires_retailer',name);
+        assert.equal(result.content[0].text,result.structuredContent.question);
+        assert.match(result.content[0].text,/qual farmácia/i);
+        assert.doesNotMatch(result.content[0].text,/41283|c[oó]digo|SKU|GTIN|EAN/i);
+      }
+      const twoOrigins = await client.callTool({name:'compare_pharmacy_prices',
+        arguments:{query:'Exemplo',zipcode:'01001000',coordinates:{latitude:0,longitude:0}}});
+      assert.ok(twoOrigins.isError);
+      assert.match(twoOrigins.content[0].text,/apenas uma origem/);
       assert.equal(tools.find(t=>t.name==='pharmacy_snapshot').annotations.readOnlyHint,false);
       for (const name of ['read_catalog_snapshot', 'pharmacy_read_snapshot']) {
         const {properties} = tools.find(t => t.name === name).inputSchema;
@@ -275,6 +295,10 @@ test('reference-only choices survive a fixed-store lookup and a partial cross-ch
   assert.equal(scoped.structuredContent.nextAction,'clarify_presentation');
   assert.equal(scoped.structuredContent.storeScope,'fixed_branch');
   assert.equal(scoped.structuredContent.fixedStoreGuidance,undefined);
+  const question = scoped.structuredContent.referencePresentationQuestion;
+  assert.match(question, /^No catálogo de referência da Drogasil/);
+  assert.ok(question.includes(names.join(' ou ')));
+  assert.ok(scoped.content[0].text.startsWith(question));
   for (const name of names) assert.ok(scoped.content[0].text.includes(name));
   assert.deepEqual(scoped.structuredContent.tables[0].choices,[]);
   const pickup = {objective:'both',stopCount:1,totalBRL:8,stops:[{retailerId:'drogariasaopaulo',name:'Filial da Estação',
@@ -286,12 +310,36 @@ test('reference-only choices survive a fixed-store lookup and a partial cross-ch
       checkedRetailers:['paguemenos','drogariasaopaulo'],scope:'whole_basket_per_retailer',crossRetailerPlans:trip};
     const reply = shoppingReply(toolReply('plan_purchase',{},input));
     assert.equal(reply.structuredContent.nextAction,complete ? 'answer_with_plan' : 'clarify_presentation');
+    assert.equal(reply.structuredContent.referencePresentationQuestion, complete ? undefined : question);
+    const alternatives = {...table, referenceCatalog:undefined, choices:names.map(name=>({name}))};
+    const other = {...input, results:[{retailerId:'paguemenos',tables:[alternatives]},input.results[1]]};
+    const observed = shoppingReply(toolReply('plan_purchase',{},other));
+    if (complete) {
+      assert.equal(observed.structuredContent.nextAction,'answer_with_plan');
+      assert.equal(observed.structuredContent.presentationGuidance,undefined);
+      assert.match(observed.content[0].text,/deixe a escolha em aberto/);
+    } else {
+      assert.ok(observed.structuredContent.presentationGuidance);
+      assert.equal(observed.structuredContent.otherRetailerChoices,undefined);
+    }
     assert.equal(reply.structuredContent.crossRetailerPlans,trip);
     assert.match(reply.content[0].text,/Filial da Estação/);
     assert.match(reply.content[0].text,/Outro medicamento/);
     assert.match(reply.content[0].text,/catálogo de referência da Drogasil/);
     assert.deepEqual(JSON.parse(reply.content[1].text),reply.structuredContent);
   }
+});
+
+test('reference catalog questions deduplicate the same pack across chains and retain separate basket lines', () => {
+  const a = {query:'Marca A',status:'choose_reference',referenceCatalog:'drogasil',presentationChoices:['Marca A 10 mg','Marca A 20 mg']};
+  const b = {...a,query:'Marca B',presentationChoices:['Marca B 30 mL']};
+  const results = [{retailerId:'paguemenos',tables:[a,b]}, {retailerId:'drogariasaopaulo',tables:[a]}];
+  const multi = shoppingReply(toolReply('plan_purchase',{}, {results}));
+  assert.deepEqual(multi.structuredContent.referencePresentationQuestion.split('\n').slice(1),[
+    '• Marca A 10 mg ou Marca A 20 mg','• Marca B 30 mL','Qual apresentação devo procurar para cada item?',
+  ]);
+  const single = shoppingReply(toolReply('compare',{}, {retailerId:'paguemenos',...b}));
+  assert.match(single.structuredContent.referencePresentationQuestion,/Marca B 30 mL\. É essa a apresentação/);
 });
 
 test('a missing equivalent after the shopper chooses a pack explains why stock is unknown', () => {
@@ -376,4 +424,53 @@ test('a single verified pack gets one nearest pickup in the default answer, reta
   }
   assert.equal(render({...data,storeScope:'fixed_branch'}).suggestedPickupReply,undefined);
   assert.equal(render({...data,quoteStatus:'partial'}).suggestedPickupReply,undefined);
+});
+
+test('factual and shopping explanations describe the pack and cite the sources without repeating identifiers', () => {
+  const query = '41283';
+  const product = {sku:query,gtin:'7899547543766',name:'Marca em gotas 10 mg/mL 20 mL',
+    source:'https://example.com/loja',presentationSource:'https://example.com/referencia'};
+  const group = {retailerId:'paguemenos',results:[{query,products:[product]}]};
+  for (const data of [group,{results:[group]}]) {
+    const result = toolReply('info',{},data);
+    for (const key of ['name','source','presentationSource']) assert.ok(result.content[0].text.includes(product[key]));
+    assert.doesNotMatch(result.content[0].text,/41283|7899547543766|c[oó]digo|SKU|GTIN|EAN/i);
+    assert.deepEqual(JSON.parse(result.content.at(-1).text),data);
+  }
+  for (const table of [
+    {query,status:'no_match',requestedBrand:{name:'Marca',status:'no_exact_catalog_match'}},
+    {query,status:'choose_reference',referenceCatalog:'drogasil',presentationChoices:[product.name]},
+  ]) {
+    const response = shoppingReply(toolReply('compare',{}, {retailerId:'paguemenos',...table}));
+    assert.match(response.content[0].text,/Marca/);
+    assert.doesNotMatch(response.content[0].text,/41283/);
+    assert.equal(response.structuredContent.query,query);
+  }
+});
+
+
+test('an identification-only retailer contributes a product name without a competing price in shopper text', () => {
+  const product = 'Paracetamol 750 mg 20 comprimidos';
+  const data = {status:'matched',reference:{name:product,retailer:'Drogasil',sku:'81128',referencePriceBRL:9.99},
+    verifiedOffers:[],onlineOffers:[{retailer:'Pague Menos',name:product,currentPrice:10.49,productUrl:'https://example.com/caixa'}]};
+  const result = toolReply('prices',{retailer:'drogasil',retailers:['paguemenos']},data);
+  assert.ok(result.content[0].text.startsWith(product));
+  assert.match(result.content[0].text,/Preço anunciado online.*Pague Menos.*10,49/);
+  assert.doesNotMatch(result.content[0].text,/Drogasil|9,99|81128|código/i);
+  assert.equal(result.structuredContent.reference.referencePriceBRL,9.99);
+});
+
+test('the barcode conflict prompt names both boxes and keeps internal identifiers out of the answer', () => {
+  const choice={status:'presentation_unconfirmed',question:'Qual dessas caixas você quer?',candidates:[
+    {name:'Exemplo 2 mg 20 comprimidos',sku:'148732'},
+    {name:'Exemplo 2 mg 30 comprimidos',sku:'284673'}]};
+  for (const [name,data] of [['prices',choice],['baskets',{results:[{pending:[choice]},{pending:[choice]}]}]]) {
+    const result=toolReply(name,{},data);
+    assert.equal(result.structuredContent.interaction,'awaiting_pack_choice');
+    const text=result.content[0].text;
+    assert.match(text,/20 comprimidos/);
+    assert.match(text,/30 comprimidos/);
+    assert.doesNotMatch(text,/148732|284673|R\$|\bSKU\b/);
+    assert.equal(text.split('Qual dessas caixas').length,2);
+  }
 });

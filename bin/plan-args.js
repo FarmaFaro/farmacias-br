@@ -27,16 +27,22 @@ export function planArgs(argv) {
   };
   const scoped=[],bare=[];
   for (const choice of v.sku ?? []) {
-    const match=/^([A-Z]+)=([a-z]+):(\d+)$/i.exec(choice);
+    const match=/^([A-Z]+)=([a-z]+):(\d+)(?:@([^\s@]{1,100}))?$/i.exec(choice);
     if (match) scoped.push(match); else bare.push(choice);
   }
   const items=shoppingItems(positionals,{...v,sku:bare});
   const byLabel = new Map(items.map((item,i)=>[tableLabel(i),item]));
-  for(const [,label,id,sku] of scoped) {
+  const retailers = v.retailers?.split(',').map(s=>s.trim());
+  const single = v.retailer ?? (retailers?.length === 1 ? retailers[0] : undefined);
+  for(const [,label,id,sku,seller] of scoped) {
     const line=byLabel.get(label.toUpperCase());
     if(!line || line.selectedSkus?.[id]) throw Error('Seleção de SKU inválida para '+label+'.');
     line.selectedSkus={...line.selectedSkus,[id]:sku};
+    if (seller) line.sellers={...line.sellers,[id]:seller};
   }
-  return {origin,items:items.map(({sku,...rest})=>({...rest,...(sku && {selectedSku:sku})})),retailer:v.retailer,
-    retailers:v.retailers?.split(',').map(s=>s.trim()),store:v.store,expandSearch:v.expand};
+  const lines = items.map(({sku,sellerId,...line}) => {
+    if (sellerId && !single) throw Error('Indique a rede da oferta escolhida.');
+    return {...line,...(sku && {selectedSku:sku}),...(sellerId && {sellers:{[single]:sellerId}})};
+  });
+  return {origin,items:lines,retailer:v.retailer,retailers,store:v.store,expandSearch:v.expand};
 }

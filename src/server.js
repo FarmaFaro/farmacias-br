@@ -1,6 +1,7 @@
 import {describePickupEstimate} from 'paguemenos-cli/fulfillment-timing';
 import {describeUnfilled, describePickupStop, describePlanDifference} from 'paguemenos-cli/pickup-plans';
 import {publishedAddress} from './stock-coverage.js';
+import {describeBasketGenerics} from './basket-generics.js';
 import {clarifyLookup} from './name-choices.js';
 import {releaseCheckMarker} from './monitoring.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -15,9 +16,9 @@ import { providers, retailPartners } from './providers.js';
 import { operations, request, schemas } from './index.js';
 
 const shoppingLocation = 'Use only the location the shopper supplied for this conversation, explicitly shared through the client, or specifically designated as a standing shopping location. A CEP seen in a previous chat, test or example gives no permission to mention or send it. When local availability needs an origin, ask once for a CEP or coordinates. A newly supplied location takes precedence.';
-const productNames = 'Accept a supplied SKU silently. Never ask for, mention, or display a SKU, its value, or a barcode in any user-facing reply, including errors and follow-ups. Identify products by name and presentation. Use the name and presentation for follow-up choices.';
+const productNames = 'Accept a supplied SKU silently. Never ask for, mention, or display a SKU, its value, or a barcode in any user-facing reply, including errors and follow-ups. Identify products by name and presentation. Start the answer with the product name, even if the shopper supplied a number. When explaining a match across catalogs, cite the listings and say which brand, strength, form and pack they document. Use the name and presentation for follow-up choices.';
 
-const pickupGuidance = 'Quando a pessoa perguntar se pode ir buscar, diga o que aquela loja informou. A consulta mostra opções de retirada ou unidades na filial. Uma reserva depende de confirmação expressa da loja. Para um pedido online, oriente a aguardar o aviso de que está pronto antes de sair. Se houver um prazo estimado, apresente-o como estimativa. Horário de funcionamento, telefonema e envio de um pedido por si sós não garantem que a caixa esteja separada.';
+const pickupGuidance = 'Em uma busca restrita à rede, indique as retiradas verificadas para essa bandeira. Para a filial mais próxima, diga “a mais próxima que o localizador mostra” quando a cobertura integral for desconhecida. Quando a pessoa perguntar se pode ir buscar, diga o que aquela loja informou. A consulta mostra opções de retirada ou unidades na filial. Se a oferta tiver fulfillmentReason=no_method_for_origin, diga que o site não ofereceu entrega nem retirada dessa opção para o local informado. A quantidade física exige um saldo publicado pela filial. Uma reserva depende de confirmação expressa da loja. Para um pedido online, oriente a aguardar o aviso de que está pronto antes de sair. Se houver um prazo estimado, apresente-o como estimativa. Horário de funcionamento, telefonema e envio de um pedido por si sós não garantem que a caixa esteja separada.';
 
 const presentationGuidance = 'O catálogo encontrou várias apresentações. Em uma pergunta de balcão, faça uma pergunta curta sobre uma diferença que aparece nas opções e que a pessoa ainda não especificou. Priorize dose, forma ou liberação quando diferirem. Se só o tamanho da caixa importar, pergunte quantos comprimidos ela procura. Guarde a relação de produtos para quando a pessoa pedir as opções. Uma apresentação ainda por escolher não confirma estoque. Se já houver resultados de outros itens da cesta, apresente-os. Quando a pessoa escolher uma embalagem, acrescente esse tamanho à consulta do mesmo item. Fabricantes alternativos continuam em uma única linha do pedido.';
 
@@ -28,9 +29,31 @@ function needsPresentationChoice(table) {
   return ['ambiguous', 'presentation_options'].includes(table.status) && table.candidates?.length > 1;
 }
 
+function shopperProductName(table) {
+  return [table.query, table.requestedBrand?.name].find(value => value && !/^\d+$/.test(value));
+}
+
 function referenceChoiceTables(result) {
   return (result.tables ?? [result]).filter(table => ['choose_reference','ambiguous'].includes(table.status) &&
     table.referenceCatalog === 'drogasil' && table.presentationChoices?.length);
+}
+
+function referencePresentationQuestion(tables) {
+  const byItem = new Map();
+  for (const table of tables) {
+    const item = table.query ?? table.presentationChoices[0];
+    if (!byItem.has(item)) byItem.set(item, new Set());
+    for (const title of table.presentationChoices) byItem.get(item).add(title);
+  }
+  const options = new Intl.ListFormat('pt-BR', {type:'disjunction'});
+  const groups = [...byItem.values()];
+  const source = 'No catálogo de referência da Drogasil, encontrei ';
+  if (groups.length > 1) {
+    return source + 'estas opções.\n' + groups.map(titles => '• ' + options.format(titles)).join('\n') +
+      '\nQual apresentação devo procurar para cada item?';
+  }
+  return source + options.format(groups[0]) + '. ' + (groups[0].size === 1
+    ? 'É essa a apresentação que você procura?' : 'Qual dessas apresentações você procura?');
 }
 
 function unverifiedEquivalents(result) {
@@ -38,20 +61,22 @@ function unverifiedEquivalents(result) {
     table.requestedBrand?.status === 'no_exact_catalog_match');
 }
 
+const prescriptionScope = 'For a question about a particular medicine, give the prescription and retention facts for that pack, cite their sources and stop there. General claims about which drug classes require retention need their own applicable official source and a question about those classes.';
+
 const descriptions = {
   retailers: 'List supported Brazilian retailers and the stock and price evidence each can provide.',
-  search: 'Find individual product listings in the selected catalogs. For “quais apresentações você encontra?”, available forms, strengths or prescription questions, start with pharmacy_info, even for a misspelling. For nameChoice ask its question, wait for the selected name and pass that option’s onSelect. For a medication name confirmation, ask only confirmation.question verbatim. Stop for the reply. Sim accepts that single term: call pharmacy_search with onYes. Não: call pharmacy_suggest with onNo and show the remaining terms. Use activeIngredients and ingredientEvidence for ingredient questions. Return products only for the requested retailer.',
+  search: 'Find individual product listings in the selected catalogs. For “quais apresentações você encontra?”, available forms, strengths or prescription questions, start with pharmacy_info, even for a misspelling. For nameChoice ask its question, wait for the selected name and pass that option’s onSelect. For a medication name confirmation, ask only confirmation.question verbatim. Stop for the reply. Sim accepts that single term: call pharmacy_search with onYes. Não: call pharmacy_suggest with onNo and show the remaining terms. Use activeIngredients and ingredientEvidence for ingredient questions. Return listings from the requested pharmacies. For presentationConflicts, show what each pharmacy lists and explain that the listings do not establish whether the packs are the same. A page of search results alone cannot establish exclusivity.',
   suggest: 'Suggest search terms for the selected pharmacy or pharmacies. Always supply the requested retailer. Return suggestions without products or CEP. If nameChoice is present ask its question and wait for a specific choice, then use its onSelect. For a single suggestion ask confirmation.question and wait. Sim: call pharmacy_search with onYes. Não: call this tool with onNo, list the remaining terms, and wait for a selection. When alternatives include onSelect, resume their indicated tool. If none remain, ask for another spelling. Use listAll only on an explicit request for all suggestions.',
   compare: 'Compare a named presentation and its verified generics at one, several, or all three pharmacies in one call. Send retailer for one chain or retailers for a selection. Omit both for all three. With a numeric local product ID across chains, retailer identifies its owner. For prices alone omit location. For local availability pass the shared CEP or coordinates in this call. After settling brand/generic preference, show the requested product first, then verified generics. Report checkout pickup and delivery evidence. For “na minha loja mais próxima” pass store=nearest to identify the directory branch and check its pickup offer exclusively. closestQuotedPickup ranks the returned pickup options with known distances. For a fixed branch across chains, nearestAmongSelected identifies the closest verified branch, including equal distances. If unconfirmed, report that the closest could not be established. Use Drogasil reported quantities or dated partner inventory for physical stock. A pickup quote confirms the requested quantity for pickup. Use expandSearch only after the shopper accepts the offered 25 km search.',
   basket: 'Quote an explicitly identified basket at one partner using known retailer product and seller identifiers, quantities and the shared CEP or coordinates. Only commonPickupPoints apply to all lines. For a shopper requesting products by name, a retained selection or a pickup itinerary, call plan_purchase directly.',
-  baskets: 'Compare an explicitly barcode-defined basket at exactly the selected retailers. For named shopping lists and route planning, call plan_purchase directly. Send the whole basket once. Report complete product subtotals verified for the shared CEP or coordinates separately from Drogasil catalog estimates, and report missing items and fees.',
+  baskets: 'Compare an explicitly barcode-defined basket at exactly the selected retailers. For named shopping lists and route planning, call plan_purchase directly. Send the whole basket once. For presentation_unconfirmed, ask which named pack the person wants, then pass its retailer and sku in that item’s selectedPack in the next whole-basket call. Report complete product subtotals verified for the shared CEP or coordinates separately from Drogasil catalog estimates, and report missing items and fees.',
   stores: 'Look up branches, addresses, published opening hours and phone numbers for the selected retailer or retailers in one call. Page each directory independently. For a national directory, omit location. At Pague Menos, cite observedAt and describe the branches found in the published survey. Its coverage.complete is unknown. For stores near someone, use their shared origin for a live lookup. With a CEP, Drogasil returns branches in the postal neighborhood or city. Its distance order requires coordinates. Use displayName or storeName and the address to identify a branch. Use published schedules for the requested day and distinguish holiday opening from known hours. Only a shopping lookup can confirm availability.',
-  info: 'Answer questions like “quais apresentações você encontra?”, “tem em gotas?” when asking about forms, strengths, pack sizes or prescriptions. Start here with the name as typed, including misspellings. This factual lookup needs no CEP. Send all requested names and retailers together. Pass retailer for one catalog or retailers for an ordered selection. Present findings and missing or failed lookups by retailer. For a retailer-specific identifier select its owning catalog. Group the requested facts by form. Pair each strength with the exact form that documents it and preserve liquid units. Report only what the returned page establishes. Quote prices or stock only if the person asks for them. Cite presentationSource for a corroborated liquid denominator. Say via não confirmada when route evidence conflicts. Answer the facts requested. When asked about prescriptions, read required, retained and form separately. Cite prescriptionEvidence or the pack and prescription.stripeRule for a published stripe. A stripe alone does not establish retention. If unconfirmedProducts contains manufacturerClaims, identify the conflicting sources and the unconfirmed manufacturer. Answer independently verified facts for that pack. A national-source outage still permits reporting verified local facts. Exact controlled forms require prescription.form and its official prescription.rule link. Missing labels are unconfirmed. Pages refer to catalog search.',
+  info: 'Answer questions like “quais apresentações você encontra?”, “tem em gotas?” when asking about forms, strengths, pack sizes or prescriptions. Start here with the name as typed, including misspellings. In presentationConflicts cite each listing separately. Identity and exclusivity remain unconfirmed, including in the opening answer. An absent barcode or warning does not establish a match. This factual lookup needs no CEP. Send all requested names and retailers together. Pass retailer for one catalog or retailers for an ordered selection. Present findings and missing or failed lookups by retailer. For a retailer-specific identifier select its owning catalog. Group the requested facts by form. Pair each strength with the exact form that documents it and preserve liquid units. Report only what the returned page establishes. Quote prices or stock only if the person asks for them. Cite presentationSource for a corroborated liquid denominator. Use routeEvidence for the verified route of the exact pack and cite its URL. For conflicting_evidence say “via não confirmada”, including in conclusions about which packs exist. Answer the facts requested. When asked about prescriptions, read required, retained and form separately. Cite prescriptionEvidence or the pack and prescription.stripeRule for a published stripe. A stripe alone does not establish retention. If unconfirmedProducts contains manufacturerClaims, identify each disputed pack separately and say which sources disagree about its manufacturer. The item title and page title can differ on the same retailer page. Answer independently verified facts for that pack. A national-source outage still permits reporting verified local facts. Exact controlled forms require prescription.form and its official prescription.rule link. Missing labels are unconfirmed. Pages refer to catalog search. ' + prescriptionScope,
   snapshot: 'Save catalog observations for the requested pharmacies. Supply retailer for one run, or retailers for separate runs in selection order. maxItems applies per pharmacy. Read each run with pharmacy_read_snapshot. Catalog availability describes online offers.',
   read_snapshot: 'Read a page of a saved catalog snapshot. When the user asks for particular details, select the corresponding fields, for example name and currentPrice. Check state and nextOffset before claiming the run is complete.',
-  product: 'Read catalog facts and online prices for one SKU, an ordered batch of SKUs, or one exact barcode. Always supply the owning retailer. Do not infer a prescription rule from a missing fact.',
+  product: 'Read catalog facts and online prices for one SKU, an ordered batch of SKUs, or one exact barcode. Always supply the owning retailer. For a price comparison across retailers, pharmacy_prices identifies the product at the original pharmacy and quotes the requested retailers in one call. Do not infer a prescription rule from a missing fact.',
   stock: 'Check one retailer and SKU at the supplied location. All three accept CEP or coordinates. Drogasil reports branch stock. At partner chains, offers describe checkout. When branchInventory supplies a dated count, report its branch and observation time. Missing or stale stock is unknown. Use includeAll for observed zeros and expandSearch only after consent.',
-  prices: 'Compare advertised prices for the same pack across pharmacies. For online prices, use the medication name and omit location. Rank onlineOffers by selling price. Say these prices were observed online without a selected location. A saved CEP can change the displayed offer. For conflicting_bottle_volume, report the volumes in the product title and quantity field and leave that listing out of the ranking. List price is the comparison price from the same seller. Use the published discount percentage when supplied. For local quotes, reuse the shared CEP or coordinates and rank verifiedOffers separately. Use retailers for the target chains and retailer for the owner of a supplied numeric SKU. For choose_reference, ask which pack the shopper wants. Ask about generic consent for brand shopping.',
+  prices: 'Compare advertised prices for the same pack across pharmacies. When someone names the pharmacy where they saw a product, put it in retailer and put the pharmacies to compare in retailers in one call. For online prices, use the medication name and omit location. Rank onlineOffers by selling price. Say these prices were observed online without a selected location. A saved CEP can change the displayed offer. If catalogs describe different packs and candidates are returned, ask which named presentation the person wants. Reuse their choice and its original pharmacy for the price comparison. For conflicting_bottle_volume, report the volumes in the product title and quantity field and leave that listing out of the ranking. List price is the comparison price from the same seller. Use the published discount percentage when supplied. For local quotes, reuse the shared CEP or coordinates and rank verifiedOffers separately. Use retailers for the target chains. For a named product at one chain you can send retailer. If a shopper supplies a local identifier, retailer identifies its owner. For requires_retailer ask the returned question and wait. Once the shopper names the owner, call this tool once with the original query, retailer set to the owner and retailers still set to the originally requested chains. This call identifies the pack. Report prices only from the selected offers. For choose_reference, ask which pack the shopper wants. Ask about generic consent for brand shopping.',
 };
 
 function confirmFirst(group, original) {
@@ -85,7 +110,23 @@ export function toolReply(name, args, value) {
   const prompt = data.confirmation ?? (data.results?.length === 1 && data.results[0].confirmation);
   const content = [];
   let structuredContent = data;
-  if (data.nameChoice) {
+  const packChoices = name === 'prices' ? [data] : name === 'baskets' ?
+    (data.results ?? []).flatMap(group => group.pending ?? []) : [];
+  const questions = new Set();
+  for (const choice of packChoices) {
+    if (choice.status === 'selected_pack_unavailable') questions.add('A caixa escolhida saiu das ofertas consultadas. Quer escolher outra apresentação?');
+    if (choice.status !== 'presentation_unconfirmed' || !choice.question) continue;
+    const labels = [...new Set((choice.candidates ?? []).map(row =>
+      [row.name ?? row.itemName, row.activeIngredients?.join(', ')].filter(Boolean).join(' · ')))];
+    questions.add([choice.question, ...labels].join('\n'));
+  }
+  if (questions.size) {
+    const reply = [...questions].join('\n\n');
+    structuredContent = {...data, interaction:'awaiting_pack_choice', reply};
+    content.push({type:'text',text:reply});
+  } else if (data.status === 'requires_retailer' && data.question) {
+    content.push({type:'text', text:data.question});
+  } else if (data.nameChoice) {
     const nextTool = data.nameChoice.tool ?? (name === 'plan_purchase' ? 'plan_purchase' : 'pharmacy_search');
     structuredContent = {...data, interaction:'awaiting_name_choice', reply:data.nameChoice.question, nextTool};
     content.push({type:'text',text:data.nameChoice.question + '\nAguarde a escolha de um nome. Use ' + nextTool +
@@ -118,6 +159,55 @@ export function toolReply(name, args, value) {
     ].join('\n');
     structuredContent = { interaction: 'awaiting_confirmation', reply: prompt.question, nextTurn: instructions, ...data };
     content.push({type:'text', text:instructions});
+  }
+  if ((name === 'search' || name === 'info') && data.presentationConflicts?.length) {
+    const conclusion = 'As fichas das redes consultadas deixam em aberto se as apresentações abaixo são a mesma caixa ou se alguma é exclusiva de uma rede.';
+    const text = ['Confira os nomes, as apresentações e os princípios ativos descritos por cada rede. A equivalência entre elas está a confirmar.'];
+    if (name === 'info') {
+      structuredContent = {...structuredContent, presentationConclusion:conclusion};
+      text.unshift(conclusion);
+    }
+    for (const conflict of data.presentationConflicts) {
+      const lines = conflict.listings.map(row => {
+        const facts = row.publishedFacts;
+        const label = retailerNames[row.retailerId] + ' — ' + row.name;
+        return [label, row.activeIngredients?.join(', '), facts?.strengths.join(', '), facts?.forms.join(', '), facts?.release.join(', '),
+          facts?.routes.join(', '), row.productUrl].filter(Boolean).join(' · ');
+      });
+      if (conflict.query) lines.unshift(conflict.query);
+      text.push(lines.join('\n'));
+    }
+    text.push(name === 'info'
+      ? 'Para perguntas sobre equivalência ou exclusividade, abra a resposta com presentationConclusion e cite o que cada ficha diz. A causa da divergência é desconhecida. Encerre com o que as fontes permitem concluir.'
+      : 'Apresente as diferenças publicadas. Para estas fichas, deixe em aberto se é a mesma caixa ou se alguma rede tem exclusividade.');
+    content.push({type:'text', text:text.join('\n\n')});
+  }
+  if (name === 'prices' && data.status === 'matched') {
+    const heading = data.reference?.name ?? data.reference?.itemName;
+    const lines = heading ? [heading] : [];
+    for (const [offers, label] of [[data.verifiedOffers,'Preço para a localização informada'], [data.onlineOffers,'Preço anunciado online']]) {
+      for (const offer of offers ?? []) {
+        const price = Number.isFinite(offer.currentPrice) ? currency.format(offer.currentPrice) : 'a confirmar';
+        const product = offer.productUrl ? '[' + offer.retailer + '](' + offer.productUrl + ')' : offer.retailer;
+        lines.push(label + ' · ' + product + ' · ' + price);
+      }
+    }
+    if (lines.length) content.push({type:'text',text:lines.join('\n') +
+      '\nResponda com o nome da apresentação e os preços das redes pedidas. A ficha de referência identifica a embalagem. Use checkedRetailers para explicar consultas pendentes.'});
+  }
+  if (name === 'info') {
+    const sources = [];
+    for (const group of data.retailerId ? [data] : data.results ?? []) {
+      for (const entry of group.results ?? []) {
+        for (const card of entry.products ?? []) {
+          if (!card.name || !card.source || !card.presentationSource) continue;
+          sources.push(card.name + ' — [ficha da ' + retailerNames[group.retailerId] + '](' + card.source +
+            ') e [apresentação no catálogo da Drogasil](' + card.presentationSource + ')');
+        }
+      }
+    }
+    if (sources.length) content.push({type:'text',text:'Fontes para a apresentação consultada:\n' +
+      [...new Set(sources)].join('\n')});
   }
   content.push({type:'text', text:JSON.stringify(structuredContent)});
   return {content, structuredContent};
@@ -215,8 +305,11 @@ export function shoppingReply(response) {
   const basket = data.crossRetailerPlans ?? data.pickupPlans ?? (outcomes.length === 1 ? outcomes[0].pickupPlans : undefined);
   const completePlan = basket?.status === 'complete' && basket.plans?.length > 0;
   const referenceChoices = outcomes.flatMap(row => referenceChoiceTables(row).map(table =>
-    [retailerNames[row.retailerId], table.query, table.presentationChoices.join(' / ')].filter(Boolean).join(' · ')));
+    [retailerNames[row.retailerId], shopperProductName(table), table.presentationChoices.join(' / ')].filter(Boolean).join(' · ')));
   const awaitingPack = referenceChoices.length > 0;
+  if (awaitingPack && !completePlan) {
+    guidance.referencePresentationQuestion = referencePresentationQuestion(outcomes.flatMap(referenceChoiceTables));
+  }
   if (!wider && data.storeScope !== 'fixed_branch' && outcomes.some(row => !row.fixedStore && row.planningScope === 'one_pack_alternatives')) {
     guidance.pickupDisplayGuidance = 'Para uma pergunta comum de compra, mostre cada apresentação uma vez, somente na filial mais próxima com retirada oferecida para a quantidade pedida. Se a distância estiver incompleta, diga que a filial mais próxima ficou sem confirmação. Liste outras filiais ou entrega quando a pessoa pedir. Uma opção cabe em uma frase.';
     const reply = singlePickupReply(data);
@@ -241,7 +334,11 @@ export function shoppingReply(response) {
   if (outcomes.some(row => row.tables?.some(t => t.status === 'requested_brand_not_found'))) {
     guidance.manufacturerGuidance = 'Diga “Não encontrei essa apresentação do fabricante no catálogo consultado”. Preserve a preferência nesse item. Use a URL apenas como link da fonte.';
   }
-  if ((!completePlan && awaitingPack) || outcomes.some(row => row.tables?.some(needsPresentationChoice))) guidance.presentationGuidance = presentationGuidance;
+  const otherPackChoices = outcomes.some(row => row.tables?.some(needsPresentationChoice));
+  if (!completePlan && (awaitingPack || otherPackChoices)) guidance.presentationGuidance = presentationGuidance;
+  if (completePlan && otherPackChoices) {
+    guidance.otherRetailerChoices = 'O plano confirmado atende a cesta inteira. Na rede com várias apresentações, deixe a escolha em aberto. Apresente o plano agora e aguarde a pessoa escolher se quiser comparar outra caixa.';
+  }
   if (awaitingPack) guidance.referencePresentationGuidance = 'Apresentações documentadas no catálogo de referência da Drogasil: ' +
     referenceChoices.join('. ') + '. Nesta etapa, a disponibilidade dessas apresentações na rede indicada está em aberto. ' +
     (completePlan ? 'Mostre primeiro o plano completo confirmado. Ofereça esclarecer a apresentação na outra rede se a pessoa quiser compará-la.' :
@@ -253,7 +350,7 @@ export function shoppingReply(response) {
     ' — mostre primeiro a marca encontrada e sua disponibilidade. Mostre os genéricos em comparisonOptions pelo próprio nome, com preço e retirada confirmados para cada oferta. A quantidade solicitada para retirada não informa o estoque físico. ' +
     'Segundo a Anvisa, um similar prescrito não pode ser trocado diretamente por um genérico. Cite registeredPresentation.guidanceUrl. Essas ofertas servem para comparação e ficam fora do plano da marca.';
   const unverified = outcomes.flatMap(row => unverifiedEquivalents(row).map(table =>
-    [retailerNames[row.retailerId], table.query ?? table.requestedBrand.name].filter(Boolean).join(' · ')));
+    [retailerNames[row.retailerId], shopperProductName(table)].filter(Boolean).join(' · ')));
   if (unverified.length) guidance.equivalenceGuidance = unverified.join('. ') +
     ' — a busca não encontrou a caixa da marca nessa rede nem confirmou um genérico com a mesma apresentação. O estoque ficou sem confirmação.';
   if (data.storeScope !== 'fixed_branch' && outcomes.some(row =>
@@ -275,7 +372,8 @@ export function shoppingReply(response) {
   if (onlyCatalogMisses && !itinerary && !data.nextAction) guidance.nextAction = 'answer_with_catalog_miss';
   if (compared.length && !itinerary && !data.nextAction) guidance.nextAction = 'show_presentation_comparisons';
   if (awaitingPack && !completePlan) guidance.nextAction = 'clarify_presentation';
-  const notes = [itinerary,...Object.entries(guidance).filter(([key]) => key !== 'nextAction').map(([,text]) => text)].filter(Boolean);
+  const notes = [guidance.referencePresentationQuestion, describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,
+    ...Object.entries(guidance).filter(([key]) => !['nextAction','referencePresentationQuestion'].includes(key)).map(([,text]) => text)].filter(Boolean);
   if (!notes.length) return response;
   const structuredContent = { ...data, ...guidance };
   return { ...response, structuredContent, content: [
@@ -306,11 +404,12 @@ export function createServer(monitor = null) {
           shoppingReply(toolReply(name, args, await request('plan', args))));
       }
       if (name==='compare_pharmacy_prices') {
-        return registry.registerTool(name,{...options,inputSchema:{...options.inputSchema,retailers:schemas.baskets.shape.retailers.optional()},
+        return registry.registerTool(name,{...options,inputSchema:schemas.prices,
           description:descriptions.prices},async args=>toolReply('prices',args,await request('prices',args)));
       }
       if (['search_products','compare_products','get_medication_info'].includes(name)) {
-        const description = 'Drogasil only. Ask the exact returned confirmation or nameChoice question before showing products. ' + options.description;
+        const description = 'Drogasil only. Ask the exact returned confirmation or nameChoice question before showing products. ' + options.description +
+          (name === 'get_medication_info' ? ' ' + prescriptionScope : '');
         return registry.registerTool(name, {...options, description}, async (args, extra) => {
           const pending = await clarifyLookup(name, args, {retailer:'drogasil'});
           if (pending) return toolReply(name, args, {...pending, ...(name === 'search_products' && {products:[], page:args.page})});

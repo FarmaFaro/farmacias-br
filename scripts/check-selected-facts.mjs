@@ -10,7 +10,7 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 const run = promisify(execFile);
 const entry = name => fileURLToPath(new URL('../bin/'+name+'.js',import.meta.url));
 const ids = ['drogasil','paguemenos','drogariasaopaulo'];
-const queries = ['Rivotril', 'tansulosina Eurofarma'];
+const queries = ['Rivotril', 'tansulosina Eurofarma', 'morfina'];
 const client = new ReleaseCheckClient({name:'selected-facts-check',version:'1'});
 const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint ? new StreamableHTTPClientTransport(new URL(endpoint)) :
@@ -22,7 +22,9 @@ function verify(data, retailers) {
   assert.deepEqual(data.results.map(x=>x.retailerId),retailers);
   for (const group of data.results) {
     assert.deepEqual(group.results.map(row=>row.query),queries);
-    const [brand, ingredient] = group.results;
+    const [brand, ingredient, morphine] = group.results;
+    assert.equal(morphine.status, 'matches');
+    assert.ok(morphine.products.some(row => row.gtin && row.name && row.source));
     for (const row of [brand,ingredient]) {
       const conflict = row === ingredient && group.retailerId === 'drogariasaopaulo';
       assert.equal(row.status, conflict ? 'partial' : 'matches',group.retailerId);
@@ -36,8 +38,19 @@ function verify(data, retailers) {
     assert.ok(brand.products.some(p=>/2[,.]5\s*mg\s*\/\s*ml/i.test(
       [...p.strengths??[],...p.ingredients?.map(i=>i.strength)??[]].join(' '))));
     if (group.retailerId === 'drogariasaopaulo') {
+      const tablets = brand.products.find(p => p.gtin === '7898581710424');
+      assert.ok(tablets, 'the 2 mg box of 30 tablets must be present');
+      assert.deepEqual(tablets.routes,['Oral']);
+      assert.equal(tablets.routeEvidence?.url,tablets.source);
+      assert.equal(tablets.routeEvidence?.source,'retailer_pack_description');
       const pack = ingredient.unconfirmedProducts.find(p=>/^Stub\b/i.test(p.name));
       assert.ok(pack);
+      const generic = ingredient.unconfirmedProducts.find(p=>p.type==='Genérico' &&
+        p.manufacturerClaims?.some(claim=>claim.source==='retailer_item_title'));
+      assert.ok(generic && generic.sku !== pack.sku);
+      assert.equal(generic.manufacturer,null);
+      assert.ok(!ingredient.products.some(p=>p.sku===generic.sku));
+      assert.deepEqual(generic.manufacturerClaims.map(c=>c.name.toLowerCase()).sort(),['biolab','eurofarma']);
       assert.equal(pack.manufacturer,null);
       assert.ok(!ingredient.products.some(p=>p.sku===pack.sku));
       assert.deepEqual(pack.manufacturerClaims.map(c=>c.name.toLowerCase()).sort(),['biolab','eurofarma']);
@@ -58,6 +71,16 @@ function verify(data, retailers) {
         assert.equal(p.prescriptionEvidence.url,p.source);
         assert.deepEqual([p.prescription.required,p.prescription.retained],[true,false]);
       }
+    }
+  }
+  if (hasSP && retailers.includes('paguemenos')) {
+    const rows = data.results.flatMap(group => group.results[2].products);
+    const capsules = rows.find(row => /30\s*mg.*60\s+cápsulas/i.test(row.name));
+    const tablets = rows.find(row => capsules?.gtin === row.gtin && /60\s+comprimidos/i.test(row.name));
+    if (capsules && tablets) {
+      const warning = data.presentationConflicts?.find(row => row.queryIndex === 2 && row.gtin === capsules.gtin);
+      assert.ok(warning, 'the two published descriptions must be reported for this query');
+      for (const row of [capsules, tablets]) assert.ok(warning.listings.some(item => item.productUrl === row.source));
     }
   }
 }

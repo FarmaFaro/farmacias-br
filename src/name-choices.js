@@ -1,6 +1,8 @@
 import { nameChoices, namePrompt } from 'drogasil-cli/medication-catalog';
 export { nameChoices };
 
+export const retailerQuestion = 'Em qual farmácia você viu esse produto? Se preferir, posso procurar pelo nome que aparece na caixa.';
+
 export function choiceFollowup(choices, tool, select, alternatives) {
   const question = namePrompt(choices);
   if (choices.length > 1) {

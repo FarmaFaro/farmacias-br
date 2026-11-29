@@ -8,7 +8,7 @@ const usage = `Farmácias BR
   farmacias retailers
   ${planUsage}
   farmacias search <nome> [--retailer ID ...] [--page N] [--limit N]
-  farmacias suggest <prefixo> [--retailer ID] [--limit N]
+  farmacias suggest <prefixo> [--retailer ID | --retailers ID,ID] [--declined-term NOME] [--list-all] [--limit N]
   farmacias product <SKU> --retailer ID
   farmacias product --gtin EAN --retailer ID
   farmacias product <SKU> <SKU> --retailer ID
@@ -35,6 +35,7 @@ async function runOther() {
   const { positionals: [operation, ...terms], values } = parseArgs({ args:coordinateArgs(process.argv.slice(2)), allowPositionals: true, options: {
     lat: { type: 'string' }, lon: { type: 'string' }, help: { type: 'boolean', short: 'h' }, retailer: { type: 'string', multiple:true }, retailers:{type:'string'}, brazil:{type:'boolean'}, cep: { type: 'string' },
     expand:{type:'boolean'}, all:{type:'boolean'}, 'max-branches':{type:'string'}, store:{type:'string'}, gtin: {type:'string'}, 'max-items':{type:'string'}, offset:{type:'string'}, format:{type:'string'},
+    'declined-term': { type: 'string' }, 'list-all': { type: 'boolean' },
     page: { type: 'string' }, limit: { type: 'string' }, quantity: { type: 'string' }, fields: { type: 'string' },
     generics: { type: 'boolean' }, json: { type: 'boolean' },
   } });
@@ -46,6 +47,8 @@ async function runOther() {
   else {
     if (values.format !== undefined) throw Error('--format é válido apenas para export_snapshot');
     const args = {};
+    if (values['declined-term'] !== undefined) args.declinedTerm = values['declined-term'];
+    if (values['list-all']) args.listAll = true;
     if (values.fields !== undefined) args.fields = values.fields.split(',').map(field => field.trim());
     if (values.store !== undefined) args.store=values.store;
     if (values.gtin !== undefined) args.gtin=values.gtin;

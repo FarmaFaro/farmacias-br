@@ -58,7 +58,8 @@ function chosenProducts(result) {
       assert.match(line.name, line.item === 0 ? /dimorf/i : secondProduct);
       if (line.item === 0) assert.match(line.name, /solu[çc][ãa]o|gotas/i);
       assert.ok(!choices[line.item]);
-      choices[line.item] = {retailer:stop.retailerId,sku:line.sku,name:line.name};
+      if (line.evidence === 'quoted_pickup') assert.ok(line.sellerId,'Vendedor ausente na oferta de retirada');
+      choices[line.item] = {retailer:stop.retailerId,sku:line.sku,name:line.name,seller:line.sellerId};
     }
   }
   assert.ok(items.every((_,i)=>Boolean(choices[i])));
@@ -77,13 +78,17 @@ try {
   for (const [surface,lookup] of [['CLI',cli],['MCP',mcp]]) {
     const result = await lookup(items);
     const chosen = chosenProducts(result);
-    const retained = items.map((line,i) => ({...line,selectedSkus:{[chosen[i].retailer]:chosen[i].sku}}));
+    const retained = items.map((line,i) => {
+      const {retailer,sku,seller} = chosen[i];
+      return {...line,selectedSkus:{[retailer]:sku},...(seller && {sellers:{[retailer]:seller}})};
+    });
     const refreshed = await lookup(retained);
     assert.deepEqual(chosenProducts(refreshed),chosen);
     for (const [i,choice] of chosen.entries()) {
       const table = refreshed.results.find(r=>r.retailerId===choice.retailer).tables[i];
       const options = table.choices ?? table.rows;
       assert.ok(options?.length && options.every(p=>String(p.sku)===String(choice.sku)));
+      if (choice.seller) assert.ok(options.every(p=>p.sellerId===choice.seller));
     }
     const plan = refreshed.crossRetailerPlans.plans[0];
     console.log(surface,chosen.map(p=>p.name).join(' + '),plan.stopCount+' parada(s)',plan.totalBRL+' BRL');

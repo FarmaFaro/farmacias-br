@@ -10,7 +10,7 @@ const chains = new Map([
 const operations = new Set(['retailers', 'search', 'suggest', 'product', 'info', 'stores', 'compare', 'basket', 'baskets', 'snapshot', 'read_snapshot', 'stock', 'prices', 'get_medication_info',
   'plan_purchase', 'search_products', 'get_products', 'find_nearby_stock', 'compare_products',
   'compare_pharmacy_prices', 'collect_catalog_snapshot', 'read_catalog_snapshot', 'service', 'presentation_canary']);
-const failures = new Set(['upstream_failure', 'lookup_miss', 'stock_unknown', 'catalog_incomplete', 'service_exit', 'handler_exception', 'timeout', 'canary_mismatch', 'pickup_unconfirmed']);
+const failures = new Set(['upstream_failure', 'lookup_miss', 'stock_unknown', 'catalog_incomplete', 'service_exit', 'handler_exception', 'timeout', 'canary_mismatch', 'pickup_unconfirmed', 'pickup_coverage_incomplete']);
 const knownMiss = new Set(['no_reference', 'unknown_sku', 'unknown_gtin', 'no_match', 'no_exact_match', 'requested_brand_not_found', 'selected_presentation_unverified']);
 const sourceProblems = new Set(['failed', 'source_failed', 'catalog_lookup_failed', 'location_lookup_failed',
   'generic_lookup_failed', 'reference_lookup_failed', 'lookup_failed']);
@@ -38,13 +38,17 @@ function queryShape(query) {
 
 function outcome(row = {}) {
   const status = row.status ?? row.state ?? row.localStatus;
-  const pickup = [row, ...(row.choices ?? [])].map(option => option?.pickupVerification?.status);
-  if (row.choices?.some(option => option.localStatus === 'lookup_failed') || pickup.includes('directory_failed')) return 'upstream_failure';
-  if (pickup.includes('incomplete')) return 'stock_unknown';
-  if (row.suggestionStatus === 'source_failed') return 'upstream_failure';
-  if (row.suggestionStatus === 'suggestions') return 'clarification';
-  if (row.nationalStatus === 'source_failed' || row.brazil?.lookupFailed || (status === 'partial' && row.issues?.length)) return 'upstream_failure';
   if (sourceProblems.has(status) || row.failed?.length || row.isError) return 'upstream_failure';
+  if (row.suggestionStatus === 'source_failed' || row.nationalStatus === 'source_failed' ||
+      row.brazil?.lookupFailed || (status === 'partial' && row.issues?.length)) return 'upstream_failure';
+  const offers = [row, ...(row.choices ?? []), ...(Array.isArray(row.products) ? row.products : []),
+    ...(Array.isArray(row.items) ? row.items : [])];
+  if (offers.some(option => option?.localStatus === 'lookup_failed' || option?.pickupVerification?.status === 'directory_failed')) return 'upstream_failure';
+  // Another unidentified counter cannot undo a confirmed offer at the specific store.
+  const unresolved = offers.filter(option => option?.pickupVerification?.status === 'incomplete' && option.pickupAtStore !== 'offered');
+  if (unresolved.some(option => option.pickupAtStore === 'unconfirmed')) return 'pickup_unconfirmed';
+  if (unresolved.length) return 'pickup_coverage_incomplete';
+  if (row.suggestionStatus === 'suggestions') return 'clarification';
   if (knownMiss.has(status) || row.unknownSku === true) return 'lookup_miss';
   if (row.scope === 'nearest' && row.nearestStore) {
     const quantity = row.nearestStore.quantity;
@@ -71,6 +75,7 @@ function offerOutcome(offers, isCheckout) {
     return outcome({ ...row, status: row.localStatus });
   });
   if (outcomes.includes('upstream_failure')) return 'upstream_failure';
+  if (outcomes.includes('pickup_unconfirmed')) return 'pickup_unconfirmed';
   const failure = outcomes.find(value => failures.has(value));
   if (failure) return failure;
   if (outcomes.includes('ok')) return 'ok';
@@ -117,16 +122,25 @@ export function observations(operation, args, result) {
   const base = retailerId(args?.retailer ?? result.retailerId ?? selected ?? (native ? 'drogasil' : undefined));
   const rows = [];
   const add = (row, query, retailer = base) => rows.push({ operation, retailer, shape: queryShape(query), outcome: outcome(row) });
+  function addTables(group, id) {
+    for (const [i, table] of group.tables.entries()) {
+      // Joint checkout deduplicates repeated offers and can return a different order.
+      const choices = table.verifiedChoices ?? table.choices ?? [];
+      const quoted = group.planningScope === 'whole_basket_fulfillment' && group.items?.filter(offer =>
+        choices.some(choice => choice.sku === offer.sku && choice.sellerId === offer.sellerId));
+      add(quoted?.length ? {...table, choices:quoted} : table, args.items?.[i]?.query, id);
+    }
+  }
   if (operation === 'get_products' && Array.isArray(result.products)) {
     for (const product of result.products) add({ status: product ? 'matches' : 'unknown_sku' }, '1');
   } else if (operation === 'snapshot' && Array.isArray(result.runs)) {
     for (const run of result.runs) add(run, undefined, retailerId(run.retailerId));
   } else if (result.tables?.length) {
-    result.tables.forEach((row, i) => add(row, args.items?.[i]?.query));
+    addTables(result,base);
   } else if (result.scope === 'whole_basket_per_retailer') {
     for (const row of result.results) {
       const id = retailerId(row.retailerId);
-      if (row.tables?.length) row.tables.forEach((table, i) => add(table, args.items?.[i]?.query, id));
+      if (row.tables?.length) addTables(row,id);
       else add(row, undefined, id);
     }
   } else if (result.checkedRetailers?.length) {

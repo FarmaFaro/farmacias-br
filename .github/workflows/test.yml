@@ -4,10 +4,16 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    name: verify (${{ matrix.label || matrix.node }})
+    runs-on: ${{ matrix.runner }}
     strategy:
       matrix:
         node: [20, 'lts/*']
+        runner: [ubuntu-latest]
+        include:
+          - node: 'lts/*'
+            runner: ubuntu-22.04-arm
+            label: 'Linux ARM64, LTS'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -16,7 +22,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - name: Verify the runtime launched by the desktop plugin
-        if: matrix.node == 20
+        if: matrix.node == 20 || runner.arch == 'ARM64'
         run: node scripts/check-plugin-runtime.mjs
       - name: Test the three standalone CLIs installed with this release
         shell: bash

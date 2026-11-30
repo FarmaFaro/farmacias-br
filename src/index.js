@@ -5,7 +5,7 @@ import { compareSelection } from './presentation-comparisons.js';
 import {planSelectedBaskets, purchaseSchema} from './named-baskets.js';
 import { compareBaskets } from './baskets.js';
 import { retailerBasket, retailerComparison, catalogInfo, catalogType, requestsDrops } from 'drogasil-cli/retailer-workflows';
-import { alternativeNames } from 'drogasil-cli/medication-catalog';
+import { alternativeNames, alternativeQueries } from 'drogasil-cli/medication-catalog';
 import { agreeOnRetailPack, compareRetailPrices, readSnapshot, samePack } from 'drogasil-cli';
 import { snapshotFieldsSchema, snapshotQueriesSchema } from 'drogasil-cli/mcp-tools';
 import { providers } from './providers.js';
@@ -43,12 +43,22 @@ export const schemas = {
   suggest: z.strictObject({ query, retailer: retailer.optional(), retailers: selection.optional(),
     declinedTerm: query.optional().describe('Previously proposed term the user declined. Return remaining suggestions.'),
     resumeInfo:resumeInfo.optional().describe('Original factual request carried by confirmation.onNo. Pass it through when the proposed name was declined.'),
+    resumePurchase:z.strictObject({index:z.number().int().nonnegative(), request:purchaseSchema}).optional()
+      .describe('Pass the original basket context from confirmation.onNo unchanged after a shopper declines a name.'),
     listAll: z.boolean().optional().describe('Use only when the user explicitly requests a list of terms.'),
     limit: z.number().int().min(1).max(50).default(7) }).refine(v=>!v.retailer || !v.retailers,'Use retailer ou retailers')
     .refine(({resumeInfo:r, declinedTerm, listAll, query, retailer, retailers}) =>
       !r || (declinedTerm && !listAll && r.queries[r.index] === query && (retailer || retailers) &&
         (r.tool === 'pharmacy_info' || (retailer === 'drogasil' && r.page == null && r.limit == null && !r.focus))),
-    'Use a continuação da pergunta original sobre medicamentos'),
+    'Use a continuação da pergunta original sobre medicamentos')
+    .refine(({resumePurchase, resumeInfo, declinedTerm, listAll, query, retailer, retailers}) => {
+      if (!resumePurchase) return true;
+      const {index, request} = resumePurchase;
+      const expected = request.retailers ?? (request.retailer ? [request.retailer] : retailerIds);
+      const actual = retailers ?? (retailer ? [retailer] : []);
+      return declinedTerm && !listAll && !resumeInfo && request.items[index]?.query === query &&
+        expected.length === actual.length && expected.every((id, i) => id === actual[i]);
+    }, 'Use o item e as redes da cesta original'),
   product: z.strictObject({ retailer, sku:sku.optional(), skus:z.array(sku).min(1).max(100).optional(),
     gtin:z.string().refine(validGtin, 'GTIN inválido').optional() }).refine(
     args => [args.sku,args.skus,args.gtin].filter(Boolean).length === 1, 'Informe SKU, SKUs ou GTIN'),
@@ -115,9 +125,20 @@ function summary(row, id) {
 }
 
 export async function suggestTerms(args, sources = providers) {
-  const { query, retailer = 'paguemenos', retailers, limit, declinedTerm } = schemas.suggest.parse(args);
+  const {resumePurchase, ...params} = schemas.suggest.parse(args);
+  const result = await retailerSuggestions(params, sources, Boolean(resumePurchase));
+  if (!resumePurchase || !result.suggestions.length) return result;
+  const {request, index} = resumePurchase;
+  const alternatives = result.suggestions.map(term => ({term, tool:'plan_purchase', onSelect:{
+    ...request, items:request.items.map((item, i) => i === index ? {...item, query:term} : item),
+  }}));
+  return {...result, alternatives};
+}
+
+async function retailerSuggestions({query, retailer = 'paguemenos', retailers, limit, declinedTerm}, sources, keepPresentation) {
   if (retailers) {
-    const results = await Promise.all(retailers.map(id => suggestTerms({query, retailer:id, limit, declinedTerm}, sources)));
+    const results = await Promise.all(retailers.map(id =>
+      retailerSuggestions({query, retailer:id, limit, declinedTerm}, sources, keepPresentation)));
     const suggestions = [...new Set(results.flatMap(group => group.suggestions))].slice(0, limit);
     const failed = results.filter(group => group.status === 'source_failed').length;
     const status = failed === results.length ? 'source_failed' : failed ? 'partial' :
@@ -130,7 +151,8 @@ export async function suggestTerms(args, sources = providers) {
       ? await source.alternatives(query, declinedTerm, 50)
       : await source.suggest(query, declinedTerm ? 50 : limit);
     if (declinedTerm) {
-      suggestions = alternativeNames(suggestions, query, [declinedTerm], limit);
+      suggestions = keepPresentation ? await alternativeQueries(suggestions, query, [declinedTerm], limit)
+        : alternativeNames(suggestions, query, [declinedTerm], limit);
     }
     return { retailerId: retailer, status: suggestions.length ? 'suggestions' : 'no_suggestions', suggestions };
   } catch {

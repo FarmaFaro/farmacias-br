@@ -152,7 +152,9 @@ async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clar
     if (!choices.length) continue;
     const followup = query => ({...args, items:items.map((item, i) => i === index ? {...item, query} : item)});
     const scope = retailer ? {retailer} : {retailers:ids};
-    const resolution = choiceFollowup(choices, 'plan_purchase', followup, {...scope, query:line.query});
+    const resolution = choiceFollowup(choices, 'plan_purchase', followup, {
+      ...scope, query:line.query, resumePurchase:{index, request:args},
+    });
     return {status:'needs_name_confirmation', label:tableLabel(index), ...resolution, results:[]};
   }
   const localArgs = args.expandSearch && ids.length > 1

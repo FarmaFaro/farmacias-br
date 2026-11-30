@@ -1,6 +1,7 @@
 import {createInterface} from 'node:readline/promises';
 import {numberedOffers, describePickupStop} from 'paguemenos-cli/pickup-plans';
 import {readGenericPreferences} from 'paguemenos-cli/runner';
+import {selectAlternative} from 'drogasil-cli/cli-name-confirmation';
 import {purchaseCatalogNotice, renderPurchase} from 'drogasil-cli/retailer-workflows';
 import {currency, itineraryText, retailerNames} from '../src/basket-display.js';
 import {request} from '../src/index.js';
@@ -73,20 +74,24 @@ function showResult(data,args,output) {
   return tables;
 }
 
-export async function runTerminalPlan(args,{lookup = params=>request('plan',params),ask=terminalQuestion,output=console}={}) {
+export async function runTerminalPlan(args,{lookup = params=>request('plan',params),
+  suggest = params=>request('suggest',params),ask=terminalQuestion,output=console}={}) {
   let result = await lookup(args);
   while (result.status === 'needs_name_confirmation') {
     if (result.confirmation) {
       const c = result.confirmation;
       const answer = (await ask(c.question+' (sim/não) ')).toLowerCase();
       if (answer === 'sim') args = c.onYes;
-      else {
-        if (answer === 'não' || answer === 'nao') {
-          const other = await request('suggest',c.onNo);
-          output.log(other.suggestions?.length ? 'Outros nomes: '+other.suggestions.join(', ') : 'Informe outro trecho do nome.');
-        }
-        return;
-      }
+      else if (answer === 'não' || answer === 'nao') {
+        const other = await suggest(c.onNo);
+        if (other.status === 'source_failed') output.log('A consulta de outros nomes falhou.');
+        if (other.status === 'partial') output.log('Parte das redes não respondeu.');
+        const options = other.alternatives ?? [];
+        if (!options.length) { output.log('Informe outro trecho do nome.'); return; }
+        const name = await selectAlternative(options.map(option=>option.term), ask);
+        if (!name) return;
+        args = options.find(option=>option.term === name).onSelect;
+      } else return;
     } else {
       const choice = result.nameChoice;
       const answer = await ask(choice.question+' '+choice.options.map((o,i)=>(i+1)+'. '+o.term).join(' / ')+' ');

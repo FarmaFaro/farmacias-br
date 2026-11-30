@@ -211,7 +211,8 @@ export function toolReply(name, args, value) {
     const reply = qualifier + (terms.length ? 'Encontrei '+terms.join(', ')+'. Qual desses nomes aparece na caixa?' :
       'Pode me dizer outra parte do nome ou como ele aparece na caixa?');
     structuredContent = {...data, interaction:terms.length ? 'awaiting_alternative_name' : 'awaiting_spelling', reply};
-    let afterChoice = '';
+    let afterChoice = data.alternatives?.length && args.resumePurchase
+      ? ' Após a pessoa escolher um nome, chame plan_purchase uma vez com onSelect da alternativa escolhida para consultar a cesta inteira.' : '';
     if (args.resumeInfo && terms.length) {
       const {tool, queries, index, ...options} = args.resumeInfo;
       const selection = args.retailers ? {retailers:args.retailers} : {retailer:args.retailer};

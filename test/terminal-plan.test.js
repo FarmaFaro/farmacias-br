@@ -1,6 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runTerminalPlan} from '../bin/terminal-plan.js';
+import {planSelectedBaskets} from '../src/named-baskets.js';
+import {suggestTerms} from '../src/index.js';
+
+test('a declined name waits for a numbered choice before quoting the complete basket once', async () => {
+  const args = {retailer:'paguemenos',origin:{latitude:0,longitude:0},items:[
+    {query:'Produto A',includeGenerics:false},{query:'trecho',quantity:3,genericOnly:true},
+  ]};
+  const quotes = [], prompts = [], answers = ['não','sim','1'];
+  await runTerminalPlan(args,{
+    lookup:async request=>{
+      if (request.items[1].query === 'trecho') return planSelectedBaskets(request,{
+        plan:assert.fail, resolve:assert.fail, clarify:async term=>term === 'trecho' ? ['Primeiro'] : [],
+      });
+      quotes.push(request);
+      return {optionTables:[],results:[]};
+    },
+    suggest:request=>suggestTerms(request,{paguemenos:{alternatives:async()=>['Primeiro','Segundo']}}),
+    ask:async question=>{prompts.push(question);return answers.shift();},output:{log(){},table(){}},
+  });
+  assert.equal(prompts.length,3);
+  assert.match(prompts[1],/1\. Segundo/);
+  assert.deepEqual(quotes,[{...args,items:[args.items[0],{...args.items[1],query:'Segundo'}]}]);
+});
 
 test('single-retailer generic consent applies only to the pending brand line when names repeat',async()=>{
   const args={retailer:'paguemenos',origin:{latitude:0,longitude:0},

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {checkBasketPickupCoverage, checkPickupCoverage} from '../scripts/lib/check-pickup-coverage.mjs';
+import {quoteNamedCli} from '../scripts/lib/live-brand-basket.mjs';
 
 const row = {
   localStatus:'available', priceScope:'verified_for_cep', branchQuantity:null,
@@ -8,6 +9,18 @@ const row = {
   methods:[{channel:'pickup-in-point',pickupPointId:'counter',directoryBranchId:'1',bannerSource:'retailer_directory'}],
 };
 const check = (status, rows) => checkPickupCoverage(status,'checked',rows,'verified_for_cep');
+
+test('failed live basket checks omit the shopping arguments and command output', async () => {
+  await assert.rejects(quoteNamedCli({
+    retailer:'paguemenos', items:[{query:'item de teste'}], origin:{zipcode:'origem de teste'},
+  }), error => {
+    assert.match(error.message, /^CLI de planejamento interrompido \(1\)$/);
+    assert.equal(error.cmd, undefined);
+    assert.equal(error.stdout, undefined);
+    assert.equal(error.stderr, undefined);
+    return true;
+  });
+});
 
 test('partial locator evidence retains a verified pickup and never establishes physical stock', () => {
   check('partial',[row]);

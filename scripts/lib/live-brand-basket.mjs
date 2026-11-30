@@ -38,7 +38,14 @@ export async function quoteNamedCli({items, retailer, retailers, origin}) {
     return [...brand,...preference,...quantity,...selections];
   });
   const scope = retailer ? ['--retailer',retailer] : ['--retailers',retailers.join(',')];
-  const {stdout} = await exec(process.execPath, [bin('farmacias'),'plan',...items.map(line => line.query),
-    ...scope,'--cep',origin.zipcode,...flags], {maxBuffer:32_000_000,timeout:240000});
-  return JSON.parse(stdout);
+  // execFile errors include the full command and any partial output, including
+  // the test location and addresses returned by the retailer.
+  try {
+    const {stdout} = await exec(process.execPath, [bin('farmacias'),'plan',...items.map(line => line.query),
+      ...scope,'--cep',origin.zipcode,...flags], {maxBuffer:32_000_000,timeout:240000});
+    return JSON.parse(stdout);
+  } catch (error) {
+    if (error instanceof SyntaxError) throw new Error('O CLI de planejamento devolveu uma resposta JSON inválida.');
+    throw new Error('CLI de planejamento interrompido (' + (error.signal ?? error.code ?? 'sem código') + ')');
+  }
 }

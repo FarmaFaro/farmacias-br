@@ -11,7 +11,7 @@ const {version} = readJson('package.json');
 const folder = 'plugins/farmafaro/';
 const launcher = readJson(folder+'.mcp.json').mcpServers['farmacias-br'];
 const [,pkg] = launcher.args;
-const pinned = /^--package=https:\/\/codeload\.github\.com\/godely\/farmacias-br\/tar\.gz\/([0-9a-f]{40})$/.exec(pkg);
+const pinned = /^--package=https:\/\/codeload\.github\.com\/farmafaro\/farmacias-br\/tar\.gz\/([0-9a-f]{40})$/.exec(pkg);
 assert.ok(pinned,'Pin the published FarmaFaro runtime by its full commit');
 assert.equal(launcher.command,'npx');
 assert.deepEqual(launcher.args,['--yes',pkg,'--','farmacias-mcp']);
@@ -19,7 +19,7 @@ for (const client of ['.codex-plugin','.claude-plugin']) assert.equal(readJson(f
 
 const sha = pinned[1];
 // A shallow fetch here would also truncate ancestry for other worktrees sharing this repository.
-execFileSync('git',['fetch','--quiet','--no-tags','--no-write-fetch-head','https://github.com/godely/farmacias-br.git',sha]);
+execFileSync('git',['fetch','--quiet','--no-tags','--no-write-fetch-head','https://github.com/farmafaro/farmacias-br.git',sha]);
 execFileSync('git',['diff','--exit-code',sha,'HEAD','--','bin','src','package.json','package-lock.json'],{stdio:'inherit'});
 const client = new Client({name:'plugin-runtime-check',version:'1'});
 try {

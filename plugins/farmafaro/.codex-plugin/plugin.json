@@ -3,13 +3,14 @@
   "version": "0.5.98",
   "description": "FarmaFaro consulta produtos, preços e disponibilidade na Drogasil, Pague Menos e Drogaria São Paulo.",
   "author": {
-    "name": "godely"
+    "name": "FarmaFaro"
   },
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "FarmaFaro",
     "category": "Productivity",
-    "shortDescription": "Encontre os produtos da sua lista e compare preços nas farmácias perto de você."
+    "shortDescription": "Encontre os produtos da sua lista e compare preços nas farmácias perto de você.",
+    "developerName": "FarmaFaro"
   }
 }

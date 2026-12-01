@@ -80,11 +80,28 @@ test('a signed-in member discovers only the directory and cannot invoke a privat
   assert.equal((await send({token:memberToken})).status, 405);
 });
 
-test('limits survive new connections and tokens and are independent for different users', async t => {
-  const send = await client(t, {requestsPerMinute:1});
+test('connection limits survive new tokens and are independent for different users', async t => {
+  const send = await client(t, {connectionRequestsPerMinute:1});
   assert.equal((await send({token:await sign()})).status, 405);
   const limited = await send({token:await sign({sid:'fresh'})});
   assert.equal(limited.status, 429);
   assert.ok(Number(limited.headers.get('retry-after')) >= 1);
   assert.equal((await send({token:await sign({sub:owner})})).status, 405);
+});
+
+test('desktop discovery and pharmacy calls have independent per-account limits', async t => {
+  const send = await client(t, {connectionRequestsPerMinute:3, requestsPerMinute:1});
+  const token = await sign();
+  const list = () => send({token, rpc:{method:'tools/list', params:{}}});
+  const call = token => send({token, rpc:{method:'tools/call', params:{name:'pharmacy_retailers', arguments:{}}}});
+  assert.equal((await list()).status, 200);
+  assert.equal((await call(token)).status, 200);
+  assert.equal((await call(await sign({sid:'new-session'}))).status, 429);
+  assert.equal((await list()).status, 200);
+  assert.equal((await list()).status, 200);
+  assert.equal((await list()).status, 429);
+  const other = await sign({sub:owner});
+  for (let i = 0; i < 3; i++) assert.equal((await send({token:other})).status, 405);
+  assert.equal((await send({token:other})).status, 429);
+  assert.equal((await call(other)).status, 200);
 });

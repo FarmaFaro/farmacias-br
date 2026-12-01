@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {checkPickupCoverage} from './lib/check-pickup-coverage.mjs';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -118,8 +119,8 @@ try {
       await check(retailer,'stock origin '+(index+1),async()=>{
         const quantity=index+1;
         const d=await call('stock',{...args,sku,zipcode,quantity});
-        assert.equal(d.status,'checked');
         assert.ok(d.offers.length);
+        checkPickupCoverage(d.status,'checked',d.offers,'verified_for_cep');
         for (const offer of d.offers) {
           assert.equal(offer.sku,sku);
           assert.equal(offer.requestedQuantity,quantity);
@@ -140,7 +141,8 @@ try {
       assert.ok(branch,'Directory needs one geolocated branch');
       const {latitude,longitude}=branch.address;
       const geo=await call('stock',{...args,sku,coordinates:{latitude,longitude}});
-      assert.equal(geo.status,'checked');
+      assert.ok(geo.offers.length);
+      checkPickupCoverage(geo.status,'checked',geo.offers,'verified_for_coordinates');
       assert.ok(geo.offers.every(o=>o.localStatus!=='available'||o.priceScope==='verified_for_coordinates'));
       const missing=await call('stock',{...args,sku:'999999999',zipcode:origins[0]});
       assert.equal(missing.status,'unknown_sku');
@@ -149,6 +151,7 @@ try {
     await check(retailer,'location-aware comparison',async()=>{
       const result=await call('compare',{...args,query:sku,includeGenerics:false,zipcode:origins[1]});
       assert.equal(result.stockEvidence,'fulfillment_quote');
+      checkPickupCoverage(result.status,'matches',result.products,'verified_for_cep');
       assert.ok(result.products.length && result.products.every(x=>x.sku===sku && x.branchQuantity===null && x.localStatus!=='lookup_failed'));
       return result.products.map(p=>p.localStatus);
     });

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {gunzipSync} from 'node:zlib';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {localDecision} from './local-decision.mjs';
+import {orderedChoices} from './providers.mjs';
 
 const names = ['local','openai','jev'];
 const raw = await readFile(new URL('cases.json',import.meta.url));
@@ -16,24 +18,46 @@ assert.equal(batch.caseDigest,catalog.caseDigest);
 assert.equal(batch.catalogDigest,catalogDigest,'Catalog differs from the frozen benchmark input');
 assert.equal(batch.runs.length,batch.rounds*cases.length);
 assert.equal(new Set(batch.runs.map(r=>r.id+'-'+r.round)).size,batch.runs.length);
+let localMode = batch.localMode ?? 'full_catalog_then_filter';
+if (process.argv.includes('--replay-local')) {
+  localMode = 'same_shortlist_replay';
+  for (const run of batch.runs) {
+    const sample = cases[run.id-1], row = catalog.rows[run.id-1];
+    const options = orderedChoices(row.candidates,catalog.evidence,run.id,run.round);
+    run.local = await localDecision(sample.query,options,catalog.evidence);
+  }
+}
 const round = n => Math.round(n*1e6)/1e6;
 function quantile(values,p) {
   const sorted = [...values].sort((a,b)=>a-b);
   return sorted.length ? round(sorted[Math.ceil(sorted.length*p)-1]) : null;
 }
 const count = () => ({rightName:0,rightClarification:0,wrongName:0,missedAvailableName:0,errors:0});
+function gradeChoice(answer, expected) {
+  if (answer.error) return 'errors';
+  if (answer.pick === null) return expected ? 'missedAvailableName' : 'rightClarification';
+  return answer.pick === expected ? 'rightName' : 'wrongName';
+}
 const groups = {};
+const fallback = {};
 for (const provider of names) {
   const totals = count(), categories = {}, models = new Set(), byCase = new Map(), times = [];
+  const useFallback = localMode !== 'full_catalog_then_filter' && provider !== 'local';
+  const policy = {...count(), providerCalls:0, providerFailures:0};
   let inputs=0,outputs=0,attempts=0,unmetered=0,cacheTokens=0;
-  for (const {id,round:index,[provider]:answer} of batch.runs) {
+  for (const {id,round:index,local,[provider]:answer} of batch.runs) {
     const c = cases[id-1], row = catalog.rows[id-1];
     const expected = c.identity && row.candidates.includes(c.identity) ? c.identity : null;
     const value = answer.pick;
     if (!answer.error) assert.ok(value===null || row.candidates.includes(value));
-    const grade = answer.error ? 'errors' : value===null ? expected ? 'missedAvailableName' : 'rightClarification' :
-      value===expected ? 'rightName' : 'wrongName';
+    const grade = gradeChoice(answer, expected);
     totals[grade]++;
+    if (useFallback) {
+      const consult = local.pick === null && row.candidates.length > 0;
+      if (consult && !answer.skipped) policy.providerCalls++;
+      if (consult && !answer.skipped && answer.error) policy.providerFailures++;
+      policy[gradeChoice(consult && !answer.error ? answer : local, expected)]++;
+    }
     (categories[c.category] ??= count())[grade]++;
     if (!byCase.has(id)) byCase.set(id,[]);
     byCase.get(id)[index] = {grade,value,error:answer.error};
@@ -60,6 +84,7 @@ for (const provider of names) {
     if (entries[0].value!==entries[2].value || entries[1].value!==entries[3].value) unstable.push(id);
     if (entries[0].value!==entries[1].value || entries[2].value!==entries[3].value) positionSensitive.push(id);
   }
+  if (useFallback) fallback[provider] = policy;
   groups[provider]={models:[...models],...totals,categories,wrongCaseIds:wrong,missedCaseIds:missingIds,
     sameOrderChanged:unstable,crossOrderChanged:positionSensitive,p50Ms:quantile(times,.5),p95Ms:quantile(times,.95),attempts,
     inputTokens:inputs,outputTokens:outputs,unmetered,cacheTokens,estimatedUSD:costsKnown ? round(dollars) : null,
@@ -68,5 +93,6 @@ for (const provider of names) {
 }
 const liveCases = cases.map((c,i)=>({c,...catalog.rows[i]})).filter(r=>!r.c.candidates && r.c.identity);
 const missingFromRetrieval = liveCases.filter(r=>!r.candidates.includes(r.c.identity)).map(r=>r.id);
-console.log(JSON.stringify({started:batch.started,caseDigest:batch.caseDigest,scenarios:cases.length,distinctQueries:new Set(cases.map(c=>c.query)).size,
-  rounds:batch.rounds,expectedLiveIdentities:liveCases.length,missingFromRetrieval,providers:groups},null,2));
+console.log(JSON.stringify({started:batch.started,localMode,caseDigest:batch.caseDigest,scenarios:cases.length,distinctQueries:new Set(cases.map(c=>c.query)).size,
+  rounds:batch.rounds,expectedLiveIdentities:liveCases.length,missingFromRetrieval,providers:groups,
+  ...(Object.keys(fallback).length && {fallbackAfterLocalClarification:fallback})},null,2));

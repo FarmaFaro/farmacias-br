@@ -33,6 +33,21 @@ test('a zero-stock chain cannot trigger wider searches when another chain offers
   assert.deepEqual(single.coverage,zero);
 });
 
+test('pickup blocks a wider basket even when every physical observation is zero', async()=>{
+  const zero={checkedStores:30,radiusKm:3,stockUnknown:false,allZero:true,canExpand:true};
+  const calls=[];
+  const plan=async(id,lines,opts)=>{
+    calls.push(Boolean(opts.expandSearch));
+    const coverage=id==='drogasil'?zero:{...zero,canExpand:false,expansionBlockedByCheckout:true};
+    return {status:'unfilled',coverage};
+  };
+  const result=await planSelectedBaskets({retailers:chains,origin,items:[items[0]],expandSearch:true},{plan});
+  assert.equal(result.coverage.canExpand,false);
+  assert.equal(result.coverage.checkedStores,90);
+  assert.ok(result.results.every(r=>!r.coverage.canExpand));
+  assert.deepEqual(calls,[false,false,false]);
+});
+
 test('confirmed zeros across two directories expand only the chain that has farther branches', async () => {
   const retailers = ['paguemenos','drogariasaopaulo'];
   const calls = [];
@@ -230,14 +245,105 @@ test('shared pickup addresses retain each offer and its individual fee', () => {
   const base={localStatus:'available',requestedQuantity:1,manufacturer:'Medquímica'};
   const point={channel:'pickup-in-point',pickupPointId:'one',distanceKm:0.8,address:{street:'Centro'}};
   const products=[{...base,sku:'1',pickupVerification:{status:'incomplete',unknownPoints:1},closestQuotedPickup:point,methods:[{...point,feeBRL:2}]},
-    {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]}];
+    {...base,sku:'2',methods:[{...point,feeBRL:0},{channel:'delivery',feeBRL:4}]},
+    {...base,sku:'3',localStatus:'unavailable',fulfillmentReason:'no_method_for_origin',methods:[]}];
   const row=compactPartnerAlternatives({planningScope:'one_pack_alternatives',products,tables:[{choices:products}]});
   assert.equal(row.pickupPoints.length,1);
   assert.equal(row.pickupPoints[0].distanceKm,0.8);
-  const [first,second]=row.tables[0].choices;
+  const [first,second,third]=row.tables[0].choices;
+  assert.equal(third.fulfillmentReason,'no_method_for_origin');
+  assert.equal(third.branchQuantity,null);
   assert.equal(first.manufacturer,'Medquímica');
   assert.equal(first.pickupVerification.status,'incomplete');
   assert.equal(first.closestPickupPointId,'one'); assert.equal(second.closestPickupPointId,null);
   assert.equal(first.methods[0].feeBRL,2); assert.equal(second.methods[0].feeBRL,0);
   assert.equal(second.methods[1].channel,'delivery'); assert.equal(first.branchQuantity,null);
+});
+
+test('the selected offer follows its retailer, original presentation and quantity through the CLI and MCP', async () => {
+  const args = purchaseSchema.parse(planArgs(['Meu produto','--retailers','paguemenos,drogariasaopaulo',
+    '--sku','A=paguemenos:42@loja-a','--sku','A=drogariasaopaulo:99@loja-b',
+    '--quantity','A=2','--lat','-13','--lon','-44']));
+  const seen = [];
+  await planSelectedBaskets(args,{resolve:assert.fail, clarify:assert.fail, plan:async (id,[line]) => {
+    seen.push([id,line.query,line.selectedSku,line.sellerId,line.quantity]);
+    assert.equal(line.sellers,undefined);
+    return {status:'complete'};
+  }});
+  assert.deepEqual(seen,[
+    ['paguemenos','Meu produto','42','loja-a',2],
+    ['drogariasaopaulo','Meu produto','99','loja-b',2],
+  ]);
+  const [item] = args.items;
+  for (const wrong of [{drogasil:'loja-a'},{paguemenos:' '},{loja:'outro'}]) {
+    assert.equal(purchaseSchema.safeParse({...args,items:[{...item,sellers:wrong}]}).success,false);
+  }
+  assert.equal(purchaseSchema.safeParse({...args,items:[{...item,selectedSkus:{drogariasaopaulo:'99'}}]}).success,false);
+  assert.equal(purchaseSchema.safeParse({...args,retailers:['drogariasaopaulo']}).success,false);
+  const single = planArgs(['Meu produto','--retailer','paguemenos','--sku','A=42@loja-a','--lat','-13','--lon','-44']);
+  assert.deepEqual(purchaseSchema.parse(single).items[0],{query:'Meu produto',quantity:1,selectedSku:'42',sellers:{paguemenos:'loja-a'}});
+  assert.throws(()=>planArgs(['Meu produto','--sku','A=42@loja-a']),/rede/);
+});
+
+test('A2, B1 binds two items to their displayed retailer and seller through reorder and withdrawal', async () => {
+  const retailers = ['drogasil','paguemenos'];
+  const items = ['Produto A','Produto B'].map(query=>({query,quantity:2,includeGenerics:true}));
+  let price = 12, withdrawn = false;
+  const reads = [];
+  const plan = async (id,lines) => {
+    const tables = lines.map((line,i) => {
+      const label = String.fromCharCode(65+i);
+      if (line.excludedBySelection) return {label,status:'selected_at_other_retailer',choices:[],rows:[]};
+      reads.push([id,line.query,line.selectedSku,line.sellerId]);
+      const first = line.query === items[0].query;
+      if (id === 'drogasil') {
+        const pack = {sku:first?'41':'42',name:line.query,type:'Genérico',referencePriceBRL:7,
+          store:{id:'10',name:'Loja Drogasil',quantity:4,distanceKm:1}};
+        return {label,query:line.query,status:'matches',rows:[pack]};
+      }
+      const sku = first ? '41' : '42';
+      const offer = {sku,sellerId:'PM',name:line.query,type:'Genérico',currentPrice:price,
+        requestedQuantity:line.quantity,localStatus:'available',
+        methods:[{channel:'pickup-in-point',pickupPointId:'paguemenos01111',branch:'Loja Pague Menos',distanceKm:2}]};
+      if (withdrawn && first) return {label,status:'selected_offer_unavailable',choices:[],rows:[]};
+      return {label,query:line.query,status:'matches',choices:[offer]};
+    });
+    if (id === 'drogasil') return {tables};
+    if (lines.length === 1 && tables[0].choices?.length) return {planningScope:'one_pack_alternatives',products:tables[0].choices,tables};
+    return {status:'choose_products',tables};
+  };
+  const args={retailers,items,origin};
+  const initial=await planSelectedBaskets(args,{plan});
+  const previous = initial.optionTables;
+  assert.deepEqual(previous.map(t=>t.rows.map(r=>r.option)),[['A1','A2'],['B1','B2']]);
+  const chosen = ['A2','B1'].map((code,i)=>{
+    const row = previous[i].rows.find(r=>r.option===code);
+    return {...items[i],chosenRetailer:row.retailerId,selectedSkus:{[row.retailerId]:row.sku},
+      ...(row.sellerId && {sellers:{[row.retailerId]:row.sellerId}})};
+  });
+  const refresh = purchaseSchema.parse({...args,items:chosen});
+  price=4;
+  assert.equal((await planSelectedBaskets(args,{plan})).optionTables[0].rows[0].retailerId,'paguemenos');
+  reads.length=0;
+  const result=await planSelectedBaskets(refresh,{plan,clarify:assert.fail,resolve:assert.fail});
+  assert.deepEqual(result.optionTables.map(t=>t.rows.map(r=>[r.retailerId,r.sku,r.sellerId])),
+    [[['paguemenos','41','PM']],[['drogasil','42',undefined]]]);
+  for (const [id,query,sku,seller] of reads) {
+    assert.equal(id,query===items[0].query?'paguemenos':'drogasil');
+    assert.equal(sku,id==='paguemenos'?'41':'42');
+    assert.equal(seller,id==='paguemenos'?'PM':undefined);
+  }
+  assert.equal(result.crossRetailerPlans.plans[0].totalBRL,22);
+  withdrawn=true;
+  const missing=await planSelectedBaskets(refresh,{plan});
+  assert.deepEqual(missing.optionTables[0].rows,[]);
+  assert.equal(missing.crossRetailerPlans.partialBasket.filledCount,1);
+  assert.deepEqual(missing.crossRetailerPlans.partialBasket.plans[0].unfilled[0].outcomes.map(r=>r.reason),
+    ['selected_at_other_retailer','selected_offer_unavailable']);
+  const only=await planSelectedBaskets({...refresh,items:[chosen[1]]},{plan});
+  assert.deepEqual(only.checkedRetailers,['drogasil']);
+  assert.deepEqual(only.requestedRetailers,retailers);
+  assert.equal(purchaseSchema.safeParse({...args,items:[{...items[0],chosenRetailer:'drogasil'}]}).success,false);
+  const cli = planArgs(['Produto A','--retailers','drogasil,paguemenos','--offer','A=paguemenos:41@PM','--lat','-13','--lon','-44']);
+  assert.deepEqual(purchaseSchema.parse(cli).items[0],{query:'Produto A',quantity:1,selectedSkus:{paguemenos:'41'},chosenRetailer:'paguemenos',sellers:{paguemenos:'PM'}});
 });

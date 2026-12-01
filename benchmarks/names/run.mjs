@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile,writeFile,rename} from 'node:fs/promises';
 import {classify,orderedChoices} from './providers.mjs';
+import {localDecision} from './local-decision.mjs';
 
 const out = process.argv[2];
 if (!out) throw Error('Supply a new JSON output file.');
@@ -17,15 +18,16 @@ const rounds = 4;
 const runs = [];
 const fatal = new Map();
 const started = new Date().toISOString();
+const localMode = 'same_shortlist';
 for (const env of ['OPENAI_API_KEY','JEV_API_KEY']) if (!process.env[env]) throw Error('Missing '+env);
-await writeFile(out,JSON.stringify({started,catalogDigest,caseDigest:catalog.caseDigest,rounds,runs}),{flag:'wx'});
+await writeFile(out,JSON.stringify({started,catalogDigest,caseDigest:catalog.caseDigest,localMode,rounds,runs}),{flag:'wx'});
 for (let round=0;round<rounds;round++) {
   // Interleave both providers and keep one request per provider in flight.
   for (const [i,c] of cases.entries()) {
     const row = catalog.rows[i];
     assert.equal(row.id,i+1);
-    const result = {id:row.id,round,local:{pick:row.local,ms:row.localMs[round]}};
     const options = orderedChoices(row.candidates,catalog.evidence,row.id,round);
+    const result = {id:row.id,round,local:await localDecision(c.query,options,catalog.evidence)};
     await Promise.all(providers.slice(1).map(async provider=>{
       if (!row.candidates.length) result[provider]={pick:null,skipped:true};
       else if (fatal.has(provider)) result[provider]={error:fatal.get(provider),skipped:true};
@@ -38,7 +40,7 @@ for (let round=0;round<rounds;round++) {
     runs.push(result);
   }
   const temporary = out+'.'+process.pid+'.partial';
-  await writeFile(temporary,JSON.stringify({started,catalogDigest,caseDigest:catalog.caseDigest,rounds,runs})+'\n',{flag:'wx'});
+  await writeFile(temporary,JSON.stringify({started,catalogDigest,caseDigest:catalog.caseDigest,localMode,rounds,runs})+'\n',{flag:'wx'});
   await rename(temporary,out);
   console.error('Rodada '+(round+1)+'/'+rounds+' concluída.');
 }

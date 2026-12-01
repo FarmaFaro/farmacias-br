@@ -130,13 +130,57 @@ test('tracks checkout and branch evidence independently without reporting a fals
 });
 
 test('a basket with delivery and unverified pickup reports the directory issue without point or search details',()=>{
-  for(const [status,expected] of [['directory_failed','upstream_failure'],['incomplete','stock_unknown']]){
+  for(const [status,expected] of [['directory_failed','upstream_failure'],['incomplete','pickup_coverage_incomplete']]){
     const args={retailer:'drogariasaopaulo',items:[{query:'private query'}]};
     const result={tables:[{status:'fulfillable',choices:[{localStatus:'available',
       methods:[{channel:'delivery'}],pickupVerification:{status,detail:'private point'}}]}]};
     const [event]=observations('plan_purchase',args,result);
     assert.equal(event.outcome,expected);
     assert.doesNotMatch(JSON.stringify(event),/private/);
+  }
+});
+
+test('pickup monitoring follows the evidence for the requested store across checkout response shapes', () => {
+  const retailerId = 'paguemenos';
+  const args = {retailer:retailerId, query:'private name', items:[{query:'private name'}]};
+  function check(offers, expected) {
+    const compare = {retailerId, status:'matches', products:offers};
+    const plan = {retailerId, tables:[{status:'fulfillable', choices:offers}]};
+    for (const [op, result] of [
+      ['pharmacy_compare',compare], ['pharmacy_compare',{results:[compare]}],
+      ['plan_purchase',plan], ['plan_purchase',{scope:'whole_basket_per_retailer',results:[plan]}],
+      ['pharmacy_stock',{retailerId, offers}],
+      ['pharmacy_basket',{retailerId,items:offers}],
+    ]) {
+      const events = observations(op,args,result);
+      assert.equal(events.length,1,op);
+      assert.equal(events[0].outcome,expected,op);
+      assert.equal(events[0].retailer,retailerId);
+      assert.doesNotMatch(JSON.stringify(events),/private/);
+    }
+  }
+  const quote = {localStatus:'available', branchQuantity:null,
+    pickupVerification:{status:'incomplete',unknownPoints:1}, methods:[{pickupPointId:'private-counter'}]};
+  const fixed = {...quote,pickupAtStore:'offered'};
+  check([fixed],'ok');
+  check([quote],'pickup_coverage_incomplete');
+  check([fixed,{...quote,pickupAtStore:'unconfirmed',localStatus:'unverified',methods:[]}],'pickup_unconfirmed');
+  check([quote,{localStatus:'lookup_failed',pickupVerification:{status:'directory_failed'}}],'upstream_failure');
+});
+
+test('a joint checkout attributes incomplete coverage to the matching seller and each requested line', () => {
+  const retailerId='drogariasaopaulo';
+  const a={sku:'1', sellerId:'private-seller-a'}, b={sku:'1', sellerId:'private-seller-b'};
+  const args={retailer:retailerId, items:[{query:'private 5 mg'}, {query:'private'}, {query:'private'}]};
+  const group={retailerId,planningScope:'whole_basket_fulfillment',status:'fulfillable',
+    tables:[a,b,b].map(offer => ({status:'matches',verifiedChoices:[offer]})),
+    items:[{...b,localStatus:'available',pickupVerification:{status:'incomplete',unknownPoints:1}},
+      {...a,localStatus:'available',pickupAtStore:'offered',pickupVerification:{status:'incomplete',unknownPoints:1}}]};
+  for (const result of [group,{scope:'whole_basket_per_retailer',results:[group]}]) {
+    const rows=observations('plan_purchase',args,result);
+    assert.deepEqual(rows.map(r=>r.outcome),['ok','pickup_coverage_incomplete','pickup_coverage_incomplete']);
+    assert.deepEqual(rows.map(r=>r.shape),['name.strength','name','name']);
+    assert.doesNotMatch(JSON.stringify(rows),/private/);
   }
 });
 

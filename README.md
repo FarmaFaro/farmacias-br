@@ -1,4 +1,4 @@
-# Farmácias BR
+# FarmaFaro
 
 Uma API para consultar Drogasil, Pague Menos e Drogaria São Paulo. A mesma consulta pode ser feita pelo terminal, por HTTP e por clientes MCP. A pessoa pode compartilhar um CEP ou suas coordenadas. Cada rede confirma a disponibilidade na área que atende.
 
@@ -23,7 +23,7 @@ Cada SKU pertence a uma rede. A comparação entre redes valida o código de bar
 
 Na Pague Menos e na Drogaria São Paulo, uma busca por nome incompleto ou com erro pode pedir confirmação. O MCP devolve uma proposta e a pergunta “Você quis dizer …?”. Após “sim”, o cliente chama `pharmacy_search` com `confirmation.onYes`. Após “não”, chama `pharmacy_suggest` com `confirmation.onNo` para mostrar as outras sugestões. Se a pessoa pedir a lista completa, envie `listAll: true` a `pharmacy_suggest`. No terminal, repita o prefixo e as redes da pergunta. Por exemplo, `farmacias suggest morfi --declined-term morfina --retailers paguemenos,drogariasaopaulo` procura outros nomes nessas duas redes. Se nenhuma delas sugerir outro nome, o resultado traz `no_suggestions`. Use `--list-all` para pedir a lista do catálogo até o limite escolhido. O endpoint `POST /api/v1/suggest` aceita as mesmas opções em JSON. Cada produto da busca da Pague Menos inclui os princípios ativos informados pelo catálogo em `activeIngredients`. Uma lista vazia indica informação ausente.
 
-A busca usa o vocabulário DCB de julho de 2026 e o resolvedor de princípios ativos e marcas da biblioteca Drogasil para identificar o nome pedido. Na Drogaria São Paulo, a busca consulta o campo Princípio Ativo. A confirmação mantém a rede e a apresentação pedidas. Se a Drogasil estiver indisponível, a busca pode usar as sugestões da própria Pague Menos. Os nomes DCB vêm das colunas de identificador e denominação da [planilha oficial da ANVISA](https://bibliotecadigital.anvisa.gov.br/jspui/bitstream/anvisa/21318/1/2-Lista%20DCB%20consolidada%20jul%202026.xlsx). Para atualizar o vocabulário, use o [importador de drogasil-cli](https://github.com/godely/drogasil-cli/blob/main/scripts/build-dcb-names.py) e atualize a revisão da dependência. A planilha enriquecida com marcas não é necessária para gerar o arquivo.
+A busca usa o vocabulário DCB de julho de 2026 e o resolvedor de princípios ativos e marcas da biblioteca Drogasil para identificar o nome pedido. Na Drogaria São Paulo, a busca consulta o campo Princípio Ativo. A confirmação mantém a rede e a apresentação pedidas. Se a Drogasil estiver indisponível, a busca pode usar as sugestões da própria Pague Menos. Os nomes DCB vêm das colunas de identificador e denominação da [planilha oficial da ANVISA](https://bibliotecadigital.anvisa.gov.br/jspui/bitstream/anvisa/21318/1/2-Lista%20DCB%20consolidada%20jul%202026.xlsx). Para atualizar o vocabulário, use o [importador de drogasil-cli](https://github.com/farmafaro/drogasil-cli/blob/main/scripts/build-dcb-names.py) e atualize a revisão da dependência. A planilha enriquecida com marcas não é necessária para gerar o arquivo.
 
 
 Em um terminal interativo, `farmacias plan` mostra as opções de cada medicamento com códigos como A1, A2 e B1. Uma resposta como **A2, B1** atualiza a cesta inteira e mantém a caixa, a rede e o vendedor de cada escolha. Para consumir o resultado em outro programa, use `--json` ou redirecione a saída.
@@ -45,7 +45,7 @@ const prices = await comparePrices({ query: '81128', retailer: 'drogasil', zipco
 
 Os MCPs `pharmacy_search`, `pharmacy_product`, `pharmacy_stock` e `pharmacy_prices` atendem as três redes. As ferramentas originais da Drogasil continuam disponíveis. As operações por rede e as diferenças de cobertura estão na tabela de funções abaixo. O plano de retirada da Drogasil cobre somente suas filiais.
 
-Os três adaptadores são projetos independentes. [Drogasil](https://github.com/godely/drogasil-cli) · [Pague Menos](https://github.com/godely/paguemenos-cli) · [Drogaria São Paulo](https://github.com/godely/drogariasaopaulo-cli).
+Os três adaptadores são projetos independentes. [Drogasil](https://github.com/farmafaro/drogasil-cli) · [Pague Menos](https://github.com/farmafaro/paguemenos-cli) · [Drogaria São Paulo](https://github.com/farmafaro/drogariasaopaulo-cli).
 
 ## Verificação
 
@@ -58,16 +58,18 @@ O serviço aceita monitoramento opcional no Sentry, com ocorrências agrupadas e
 O plugin reúne o servidor MCP e três skills. Cada cliente instala a mesma versão do serviço. O modo portátil usa Node e npx no computador do cliente e baixa o código de uma revisão específica no GitHub na primeira execução.
 
 ```sh
-codex plugin marketplace add godely/farmacias-br
-codex plugin add farmacias-br@farmacias-brasil
-claude plugin marketplace add godely/farmacias-br
-claude plugin install farmacias-br@farmacias-brasil
+codex plugin marketplace add farmafaro/farmacias-br
+codex plugin add farmafaro@farmafaro
+claude plugin marketplace add farmafaro/farmacias-br
+claude plugin install farmafaro@farmafaro
 ```
+
+Quem instalou o plugin com o nome antigo pode desativar o Farmácias BR no cliente e instalar o FarmaFaro para evitar ferramentas duplicadas. A biblioteca continua disponível como `farmacias-br` e o comando do terminal é `farmacias`.
 
 Em uma instalação remota pessoal, aponte o conector do cliente para o caminho autenticado `/mcp` do seu servidor. O endpoint e as credenciais pertencem à configuração privada de cada cliente. Para instalar no Claude Desktop as três skills junto com o MCP remoto, gere o arquivo na sua máquina e carregue-o em Plugins → Adicionar → Fazer upload. O cliente autentica a conexão depois da instalação.
 
 ```sh
-python3 scripts/package-remote-plugin.py --url "$MCP_URL" --output farmacias-br.zip
+python3 scripts/package-remote-plugin.py --url "$MCP_URL" --output farmafaro.zip
 ```
 
 ## Amostra de cobertura nacional

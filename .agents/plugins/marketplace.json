@@ -1,14 +1,14 @@
 {
-  "name": "farmacias-brasil",
+  "name": "farmafaro",
   "interface": {
-    "displayName": "Farmácias BR"
+    "displayName": "FarmaFaro"
   },
   "plugins": [
     {
-      "name": "farmacias-br",
+      "name": "farmafaro",
       "source": {
         "source": "local",
-        "path": "./plugins/farmacias-br"
+        "path": "./plugins/farmafaro"
       },
       "policy": {
         "installation": "AVAILABLE",

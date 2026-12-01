@@ -1,16 +1,16 @@
 {
-  "name": "farmacias-brasil",
+  "name": "farmafaro",
   "owner": {
-    "name": "godely"
+    "name": "FarmaFaro"
   },
   "plugins": [
     {
-      "name": "farmacias-br",
-      "source": "./plugins/farmacias-br",
+      "name": "farmafaro",
+      "source": "./plugins/farmafaro",
       "description": "Catálogos, preços locais e estoque de três redes de farmácias brasileiras."
     }
   ],
   "metadata": {
-    "description": "Integrações Farmácias BR para os catálogos e ofertas das farmácias brasileiras."
+    "description": "Integrações do FarmaFaro para comparar ofertas das farmácias brasileiras."
   }
 }

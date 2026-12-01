@@ -1,4 +1,4 @@
-// Opt-in live replay through each standalone executable and the Farmácias BR MCP.
+// Opt-in live replay through each standalone executable and the FarmaFaro MCP.
 import assert from 'node:assert/strict';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';

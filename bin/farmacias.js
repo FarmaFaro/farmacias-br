@@ -4,7 +4,7 @@ import {coordinateArgs, planArgs, planUsage} from './plan-args.js';
 import { request } from '../src/index.js';
 import { runSnapshotCommand } from 'drogasil-cli/retailer-workflows';
 
-const usage = `Farmácias BR
+const usage = `FarmaFaro
   farmacias retailers
   ${planUsage}
   farmacias search <nome> [--retailer ID ...] [--page N] [--limit N]

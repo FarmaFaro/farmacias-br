@@ -1,4 +1,4 @@
-"""Bundle the three Farmácias BR skills and a personal HTTPS MCP for Claude Desktop."""
+"""Bundle the three FarmaFaro skills and a personal HTTPS MCP for Claude Desktop."""
 import argparse
 import json
 from pathlib import Path
@@ -12,7 +12,7 @@ args = parser.parse_args()
 url = urlsplit(args.url)
 if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.query or url.fragment:
     parser.error("Provide an HTTPS URL without embedded credentials, query or fragment")
-base = Path(__file__).resolve().parents[1] / "plugins" / "farmacias-br"
+base = Path(__file__).resolve().parents[1] / "plugins" / "farmafaro"
 files = {".claude-plugin/plugin.json": (base / ".claude-plugin/plugin.json").read_bytes()}
 for path in sorted((base / "skills").glob("*/SKILL.md")):
     files[path.relative_to(base).as_posix()] = path.read_bytes()

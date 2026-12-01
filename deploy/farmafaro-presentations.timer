@@ -1,0 +1,8 @@
+[Unit]
+Description=Nightly FarmaFaro medication presentation checks
+[Timer]
+OnCalendar=*-*-* 00:00:00 America/Recife
+RandomizedDelaySec=30min
+Persistent=true
+[Install]
+WantedBy=timers.target

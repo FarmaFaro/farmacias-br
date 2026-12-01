@@ -1,0 +1,17 @@
+[Unit]
+Description=FarmaFaro medication presentation checks
+After=network-online.target
+[Service]
+Type=oneshot
+User=farmafaro
+Group=farmafaro
+WorkingDirectory=/opt/farmafaro/current
+Environment=PATH=/opt/farmafaro/node/bin:/usr/bin:/bin
+Environment=HOME=/var/lib/farmafaro
+EnvironmentFile=/etc/farmafaro/monitor.env
+ExecStart=/opt/farmafaro/node/bin/node scripts/check-presentations.mjs
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077

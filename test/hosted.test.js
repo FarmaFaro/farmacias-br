@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {request} from 'node:http';
+import {mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {collectSnapshot} from 'drogasil-cli';
+import {providers} from '../src/providers.js';
 import {generateKeyPair, SignJWT} from 'jose';
 import {hostedApp, resource} from '../src/hosted.js';
 
@@ -16,7 +22,7 @@ function sign(claims = {}, key = privateKey) {
 }
 
 async function client(t, options) {
-  const server = hostedApp({issuer, owner, keys:publicKey, ...options}).listen(0, '127.0.0.1');
+  const server = hostedApp({issuer, legacySnapshotSubject:owner, keys:publicKey, ...options}).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   return ({path='/mcp', method='GET', token, rpc, headers} = {}) => new Promise((resolve, reject) => {
@@ -63,21 +69,55 @@ test('only unexpired, signed user access tokens for this MCP are accepted', asyn
   assert.equal((await send({token:await sign({},other.privateKey)})).status, 401);
 });
 
-test('a signed-in member discovers only the directory and cannot invoke a private tool directly', async t => {
+test('independent accounts discover the same complete pharmacy tools and can invoke them', async t => {
   const send = await client(t);
-  const memberToken = await sign();
   const call = (token, method, params) => send({token, rpc:{method, params}}).then(result);
-  const listed = await call(memberToken, 'tools/list', {});
-  assert.deepEqual(listed.result.tools.map(tool => tool.name), ['pharmacy_retailers']);
+  const memberToken = await sign();
+  const memberList = await call(memberToken, 'tools/list', {});
+  const ownerList = await call(await sign({sub:owner}), 'tools/list', {});
+  const names = memberList.result.tools.map(tool => tool.name);
+  assert.deepEqual(names, ownerList.result.tools.map(tool => tool.name));
+  for (const name of ['pharmacy_prices', 'compare_pharmacy_prices', 'find_nearby_stock', 'pharmacy_stock',
+    'plan_purchase', 'collect_catalog_snapshot', 'read_catalog_snapshot', 'pharmacy_snapshot', 'pharmacy_read_snapshot']) {
+    assert.ok(names.includes(name), name);
+  }
   const directory = await call(memberToken, 'tools/call', {name:'pharmacy_retailers', arguments:{}});
   assert.deepEqual(directory.result.structuredContent.retailers.map(row => row.retailer), ['Drogasil', 'Pague Menos', 'Drogaria São Paulo']);
-  const ownerList = await call(await sign({sub:owner}), 'tools/list', {});
-  for (const name of ['plan_purchase','pharmacy_snapshot','read_catalog_snapshot','pharmacy_read_snapshot','collect_catalog_snapshot']) {
-    assert.ok(ownerList.result.tools.some(tool => tool.name === name), name);
-    const denied = await call(memberToken, 'tools/call', {name, arguments:{}});
-    assert.ok(denied.error || denied.result.isError, name);
-  }
   assert.equal((await send({token:memberToken})).status, 405);
+});
+
+test('hosted snapshot aliases respect account ownership and preserve migrated runs', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'farmafaro-hosted-accounts-'));
+  const previous = process.env.DROGASIL_SNAPSHOT_DB;
+  process.env.DROGASIL_SNAPSHOT_DB = join(dir, 'migrated.sqlite3');
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DROGASIL_SNAPSHOT_DB;
+    else process.env.DROGASIL_SNAPSHOT_DB = previous;
+    await rm(dir, {recursive:true, force:true});
+  });
+  const legacy = await collectSnapshot(['fixture'], {}, {search:async () => ({hits:[], nbPages:1})});
+  const send = await client(t, {snapshotRoot:join(dir,'accounts')});
+  const call = (token, name, args) => send({token, rpc:{method:'tools/call',params:{name, arguments:args}}}).then(result);
+  const first = await sign();
+  const second = await sign({sub:'user_other'});
+  const migrated = await sign({sub:owner});
+  t.mock.method(providers.paguemenos, 'search', async () => []);
+  const started = await call(first, 'pharmacy_snapshot', {retailer:'paguemenos', queries:['fixture'], maxItems:1});
+  const runId = started.result.structuredContent.runId;
+  assert.ok(runId);
+  for (const name of ['read_catalog_snapshot', 'pharmacy_read_snapshot']) {
+    let saved;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      saved = (await call(first, name, {runId})).result.structuredContent;
+      if (saved.state !== 'running') break;
+      await delay(25);
+    }
+    assert.equal(saved.state, 'succeeded');
+    assert.ok((await call(second, name, {runId})).result.isError);
+    assert.ok((await call(migrated, name, {runId})).result.isError);
+    assert.ok((await call(first, name, {runId:legacy.runId})).result.isError);
+    assert.equal((await call(migrated, name, {runId:legacy.runId})).result.structuredContent.state, 'succeeded');
+  }
 });
 
 test('connection limits survive new tokens and are independent for different users', async t => {

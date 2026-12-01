@@ -6,19 +6,19 @@ The production resource is `https://mcp.farmafaro.com/mcp`. The hosted process b
 
 Use a dedicated WorkOS AuthKit production environment. Enable consumer Google and GitHub sign-in, allow eligible users to sign up, enable Client ID Metadata Documents and Dynamic Client Registration, and register the exact MCP URL as the default resource indicator. Verify that authorization-server discovery advertises S256. The server fetches WorkOS's public signing keys. Social provider secrets belong in WorkOS.
 
-Set `FARMAFARO_AUTHKIT_ISSUER` to the HTTPS AuthKit origin in the root-owned `/etc/farmafaro/hosted.env`. Optionally set `FARMAFARO_OWNER_SUB` to the owner's verified WorkOS user ID to enable private workflows. Omitting the owner leaves all accounts with the public directory. New users receive an isolated MCP tool registry with the three retailer names. Private accounts and public accounts share no snapshot reading or writing surface. The service limits each verified subject to 60 MCP requests per minute in one process.
+Set `FARMAFARO_AUTHKIT_ISSUER` to the HTTPS AuthKit origin in the root-owned `/etc/farmafaro/hosted.env`. Every signed-in human user receives the full pharmacy tool set, including price comparison, nearby stock, purchase planning and snapshots. Each account has its own saved runs, keyed by the verified issuer and subject. On an installation with existing snapshot history, set `FARMAFARO_LEGACY_SNAPSHOT_SUB` to the WorkOS user ID that owns that existing database. The former `FARMAFARO_OWNER_SUB` setting is accepted during upgrades for this storage mapping. New installations can omit both. Per-user limits are 60 pharmacy requests and 600 connection or discovery requests per minute.
 
 [WorkOS MCP integration](https://workos.com/docs/authkit/mcp) · [Access-token claims](https://workos.com/docs/authkit/connect/token-claims)
 
 ## Retailer data
 
-| Source | Owner's private tools | Public tools in this release |
-| --- | --- | --- |
-| Drogasil | Catalog, reference price, participating branch inventory and purchase planning | Retailer name |
-| Pague Menos | Catalog, location-aware fulfillment and purchase planning | Retailer name |
-| Drogaria São Paulo | Catalog, location-aware fulfillment and purchase planning | Retailer name |
+| Source | Evidence available to signed-in users |
+| --- | --- |
+| Drogasil | Catalog, reference prices, participating branch inventory and purchase planning |
+| Pague Menos | Catalog, prices, location-aware pickup quotes and purchase planning |
+| Drogaria São Paulo | Catalog, prices, location-aware pickup quotes and purchase planning |
 
-Before adding a public operation, record the source and permitted data fields, public display and caching terms, attribution requirements, and any rate limits. Verify every upstream that the operation can call, including the name resolver. A public product listing, an affiliate program listing, and access to branch inventory establish different things. Published evidence and outstanding partner requests are tracked in [the retailer access issue](https://github.com/FarmaFaro/drogasil-cli/issues/32).
+Check upstream availability, attribution, caching terms and rate limits when changing sources or adding feeds. A pickup offer verifies the requested packs for collection. Report a branch count only when the source supplies one. Published evidence and outstanding partner requests are tracked in [the retailer access issue](https://github.com/FarmaFaro/drogasil-cli/issues/32).
 
 ## Installation and routing
 

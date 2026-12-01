@@ -186,7 +186,7 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
     submit([{ event_id: id }, [[{ type: 'event' }, {
       event_id: id, timestamp: Date.now()/1000, platform: 'node', release, environment: 'production',
       level: ['service_exit','upstream_failure','timeout','handler_exception','canary_mismatch'].includes(outcome) ? 'error' : 'warning',
-      message: 'Farmácias BR · ' + operation + ' · ' + outcome,
+      message: 'FarmaFaro · ' + operation + ' · ' + outcome,
       fingerprint,
       tags: { operation, retailer, shape, outcome, traffic },
     }]]]);
@@ -203,7 +203,7 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
     totals.clear();
     if (items.length) submit([{}, [[{ type: 'trace_metric', item_count: items.length,
       content_type: 'application/vnd.sentry.items.trace-metric+json' }, { version: 2, items }]]]);
-    if (drops) { warn('Farmácias BR monitoring: ' + drops + ' dropped delivery units'); drops = 0; }
+    if (drops) { warn('FarmaFaro monitoring: ' + drops + ' dropped delivery units'); drops = 0; }
   }
   function observe(operation, args, result, releaseCheck, errorOutcome) {
     try {

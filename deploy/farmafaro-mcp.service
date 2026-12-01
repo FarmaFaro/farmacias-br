@@ -1,0 +1,28 @@
+[Unit]
+Description=FarmaFaro authenticated MCP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=farmafaro
+Group=farmafaro
+WorkingDirectory=/opt/farmafaro/current
+Environment=HOME=/var/lib/farmafaro
+Environment=PATH=/opt/farmafaro/node/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+EnvironmentFile=/etc/farmafaro/hosted.env
+ExecStart=/opt/farmafaro/node/bin/node bin/server.js --hosted --port 8791
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/farmafaro
+LimitCORE=0
+MemoryMax=1G
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

@@ -535,6 +535,17 @@ export function createServer(monitor = null) {
   return server;
 }
 
+export function mountMcp(app, serverForRequest) {
+  app.post('/mcp', async (req, res) => {
+    const server = serverForRequest(req);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    res.once('close', () => { void server.close(); });
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  });
+  app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
+}
+
 export function localApp(monitor = null) {
   const app = createMcpExpressApp({ host: '127.0.0.1' });
   app.use((req, res, next) => {
@@ -554,13 +565,6 @@ export function localApp(monitor = null) {
     }
     catch { res.status(502).json({ error: 'source_failed' }); }
   });
-  app.post('/mcp', async (req, res) => {
-    const server = createServer(monitor);
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-    res.once('close', () => { void server.close(); });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
-  });
-  app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
+  mountMcp(app, () => createServer(monitor));
   return app;
 }

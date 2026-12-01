@@ -1,6 +1,6 @@
 ---
-name: compare-presentations
-description: Responda quais apresentações, doses e formas de um medicamento existem e qual receita a farmácia pede, inclusive com nomes digitados errado. Compare preços quando a pessoa pedir.
+name: comparar-apresentacoes
+description: Compare doses, formas e embalagens de medicamentos nas três redes. Consulte as apresentações de uma marca, os genéricos equivalentes e o tipo de receita exigido.
 ---
 
 Quando a pessoa autorizar genéricos, envie uma única chamada a `plan_purchase` com a cesta inteira. Copie a descrição de cada item como foi pedida, inclusive “comprimidos comuns”, “sublingual” e “caixa com 30”. Mudar o CEP ou autorizar genéricos mantém essas palavras. Uma escolha de produto ou vendedor só deve ser enviada quando a pessoa a tiver feito. Explique o resultado de `genericOutcomes` para cada item autorizado junto com os planos. Se faltou informação da apresentação, diga que a equivalência ficou sem confirmação. Responda com essa mesma consulta. Ao mudar apenas o local, preserve as escolhas por item.
@@ -31,7 +31,7 @@ For other Drogasil-only factual medication questions (forms, strengths, ingredie
 
 For an explicit comparison of presentations across pharmacies, settle generic preference and call `pharmacy_compare` once with all selected retailers. Omit both retailer selectors when any pharmacy will do. For advertised prices of one exact pack, call `pharmacy_prices` once with the selected chains. A price-only question needs no CEP. Use `onlineOffers` for prices observed online without a selected location. A saved CEP can change the price on the site. Use `verifiedOffers` for local quotes when an origin was shared. If `issues` reports `conflicting_bottle_volume`, name the retailer and both volumes (`labelMl` in the title and `quantityMl` in the quantity field). Rank the confirmed packs. For equivalence-only questions use `compare_products` without an origin. Keep different strengths, release types and packs separate. Describe catalog matching and reference prices. For an incomplete_presentation, report the direct hits and missing fields. Clarify a no_reference or ambiguous result before changing the presentation. A repeated exact SKU cannot supply missing catalog fields.
 
-For a purchase or stock request with branded items, first ask which brands may include generics and wait for the reply before calling Drogasil. Once settled, send the entire basket, including exact SKUs, to `plan_purchase` together.
+Para compras ou consultas de estoque, pergunte para quais marcas a pessoa aceita genéricos se ela ainda não tiver indicado a preferência. Depois, siga `estoque-por-perto` e envie a cesta inteira em uma chamada a `plan_purchase` para as redes escolhidas.
 
 Em perguntas sobre concentração, forma ou embalagem, responda aos dados pedidos e cite a ficha. Se perguntarem pelo receituário controlado, cite o campo `prescription.rule` que fundamenta `prescription.form`. Um código da loja não comprova a classificação legal. Quando faltar confirmação, diga “receituário não confirmado”.
 

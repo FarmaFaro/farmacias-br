@@ -72,6 +72,14 @@ Em uma instalação remota pessoal, aponte o conector do cliente para o caminho 
 python3 scripts/package-remote-plugin.py --url "$MCP_URL" --output farmafaro.zip
 ```
 
+Para usar o mesmo servidor remoto e as três skills no cliente desktop da OpenAI, gere e instale um marketplace local. O cliente cuida do login pelo navegador.
+
+```sh
+python3 scripts/package-remote-plugin.py --url "$MCP_URL" --format codex-marketplace --output farmafaro-hosted
+codex plugin marketplace add ./farmafaro-hosted
+codex plugin add farmafaro@farmafaro-hosted
+```
+
 ## Amostra de cobertura nacional
 
 Em 27 de novembro de 2026, verificamos uma apresentação de paracetamol em um CEP de cada capital das 26 unidades estaduais e do Distrito Federal. Pague Menos confirmou oferta para os 27 CEPs e Drogaria São Paulo para 15. A Drogasil informou filiais em 22 das 27 janelas iniciais de estoque. Esse teste mede a resposta das fontes para a amostra; o atendimento depende de CEP, produto e momento.

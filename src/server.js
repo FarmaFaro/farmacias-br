@@ -470,7 +470,7 @@ export function shoppingReply(response, args = {}) {
 }
 
 export function createServer(monitor = null) {
-  const server = new McpServer({ name: 'farmacias-br', version }, {
+  const server = new McpServer({ name: 'farmacias-br', title: 'FarmaFaro', version }, {
     instructions: shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
   });
   const registry = {

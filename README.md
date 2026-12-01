@@ -1,4 +1,4 @@
-# Farmácias BR
+# FarmaFaro
 
 Uma API para consultar Drogasil, Pague Menos e Drogaria São Paulo. A mesma consulta pode ser feita pelo terminal, por HTTP e por clientes MCP. A pessoa pode compartilhar um CEP ou suas coordenadas. Cada rede confirma a disponibilidade na área que atende.
 
@@ -59,15 +59,17 @@ O plugin reúne o servidor MCP e três skills. Cada cliente instala a mesma vers
 
 ```sh
 codex plugin marketplace add godely/farmacias-br
-codex plugin add farmacias-br@farmacias-brasil
+codex plugin add farmafaro@farmafaro
 claude plugin marketplace add godely/farmacias-br
-claude plugin install farmacias-br@farmacias-brasil
+claude plugin install farmafaro@farmafaro
 ```
+
+Quem instalou o plugin com o nome antigo pode desativar o Farmácias BR no cliente e instalar o FarmaFaro para evitar ferramentas duplicadas. A biblioteca continua disponível como `farmacias-br` e o comando do terminal é `farmacias`.
 
 Em uma instalação remota pessoal, aponte o conector do cliente para o caminho autenticado `/mcp` do seu servidor. O endpoint e as credenciais pertencem à configuração privada de cada cliente. Para instalar no Claude Desktop as três skills junto com o MCP remoto, gere o arquivo na sua máquina e carregue-o em Plugins → Adicionar → Fazer upload. O cliente autentica a conexão depois da instalação.
 
 ```sh
-python3 scripts/package-remote-plugin.py --url "$MCP_URL" --output farmacias-br.zip
+python3 scripts/package-remote-plugin.py --url "$MCP_URL" --output farmafaro.zip
 ```
 
 ## Amostra de cobertura nacional

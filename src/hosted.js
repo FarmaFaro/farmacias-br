@@ -9,6 +9,10 @@ const {version} = createRequire(import.meta.url)('../package.json');
 export const resource = new URL('https://mcp.farmafaro.com/mcp');
 const metadataPath = '/.well-known/oauth-protected-resource';
 const challenge = 'Bearer resource_metadata="' + resource.origin + metadataPath + '/mcp"';
+const connectionMethods = new Set([
+  'initialize', 'notifications/initialized', 'ping', 'tools/list',
+  'resources/list', 'resources/templates/list', 'prompts/list',
+]);
 
 function publicDirectory() {
   const server = new McpServer({name:'farmacias-br', title:'FarmaFaro', version}, {
@@ -46,13 +50,16 @@ function limitBySubject(limit) {
   };
 }
 
-export function hostedApp({issuer, owner, monitor = null, keys, requestsPerMinute = 60}) {
+export function hostedApp({issuer, owner, monitor = null, keys, requestsPerMinute = 60, connectionRequestsPerMinute = 600}) {
   const domain = new URL(issuer);
   if (domain.protocol !== 'https:' || issuer !== domain.origin) throw new Error('Set the HTTPS origin of your WorkOS AuthKit environment');
   if (owner && !/^user_[a-zA-Z0-9]+$/.test(owner)) throw new Error('Use the WorkOS user ID for the owner');
-  if (!Number.isSafeInteger(requestsPerMinute) || requestsPerMinute < 1) throw new Error('Invalid rate limit');
+  for (const limit of [requestsPerMinute, connectionRequestsPerMinute]) {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid rate limit');
+  }
   const jwks = keys ?? createRemoteJWKSet(new URL('/oauth2/jwks', domain));
-  const allow = limitBySubject(requestsPerMinute);
+  const allowOperation = limitBySubject(requestsPerMinute);
+  const allowConnection = limitBySubject(connectionRequestsPerMinute);
   const app = createMcpExpressApp({allowedHosts:[resource.hostname]});
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -78,6 +85,9 @@ export function hostedApp({issuer, owner, monitor = null, keys, requestsPerMinut
     if (typeof payload.sub !== 'string' || !/^user_[a-zA-Z0-9]+$/.test(payload.sub) ||
         typeof payload.sid !== 'string' || !payload.sid || typeof payload.client_id !== 'string' || !payload.client_id ||
         payload.sub_profile === 'ai_agent') return res.set('WWW-Authenticate', challenge + ', error="invalid_token"').sendStatus(401);
+    // Desktop clients can rediscover tools for many open chats at once.
+    const connectionRequest = req.method !== 'POST' || connectionMethods.has(req.body?.method);
+    const allow = connectionRequest ? allowConnection : allowOperation;
     if (!allow(payload.sub, res)) return;
     res.locals.isOwner = payload.sub === owner;
     next();

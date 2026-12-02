@@ -250,6 +250,7 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
       const shape = ['release','pack','form'].includes(kind) ? kind : 'unspecified';
       record({ operation: 'presentation_canary', retailer: 'drogasil', shape, outcome: passed ? 'ok' : 'canary_mismatch' }, true);
     },
+    panvelPause(reason) { record({ operation:'panvel_queue', retailer:'Panvel', shape:reason, outcome:'upstream_failure' }); },
     serviceExit(releaseCheck = false) { record({ operation: 'service', retailer: 'all', shape: 'unspecified', outcome: 'service_exit' }, releaseCheck); },
     async close() { clearInterval(timer); flushCounts(); return await transport.flush(4500); },
   };

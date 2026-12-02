@@ -16,6 +16,7 @@ import {purchaseCatalogNotice} from 'drogasil-cli/retailer-workflows';
 import { registerDrogasilTools } from 'drogasil-cli/mcp-tools';
 import {purchaseDescription, purchaseSchema} from './named-baskets.js';
 import { providers, retailPartners } from './providers.js';
+import {hostedTools} from './hosted-retailers.js';
 import { operations, request, schemas } from './index.js';
 
 const shoppingLocation = 'Use only the location the shopper supplied for this conversation, explicitly shared through the client, or specifically designated as a standing shopping location. A CEP seen in a previous chat, test or example gives no permission to mention or send it. When local availability needs an origin, ask once for a CEP or coordinates. A newly supplied location takes precedence.';
@@ -469,9 +470,32 @@ export function shoppingReply(response, args = {}) {
   ] };
 }
 
-export function createServer(monitor = null) {
+const directoryToolTitles = {
+  get_medication_info: 'Consultar informações de medicamentos na Drogasil',
+  plan_purchase: 'Planejar a retirada de uma lista de compras',
+  search_products: 'Pesquisar no catálogo da Drogasil',
+  get_products: 'Consultar produtos por código na Drogasil',
+  find_nearby_stock: 'Encontrar estoque em filiais da Drogasil',
+  compare_products: 'Comparar apresentações na Drogasil',
+  compare_pharmacy_prices: 'Comparar preços entre farmácias',
+  collect_catalog_snapshot: 'Salvar uma consulta ao catálogo',
+  read_catalog_snapshot: 'Ler uma consulta de catálogo salva',
+  pharmacy_search: 'Pesquisar produtos nas redes selecionadas',
+  pharmacy_product: 'Consultar um produto por SKU ou código de barras',
+  pharmacy_suggest: 'Sugerir termos de busca nos catálogos',
+  pharmacy_compare: 'Comparar apresentações de um produto',
+  pharmacy_basket: 'Cotar a retirada de uma cesta em uma rede',
+  pharmacy_baskets: 'Comparar a retirada de uma cesta entre redes',
+  pharmacy_stores: 'Listar filiais das redes selecionadas',
+  pharmacy_info: 'Consultar informações dos catálogos selecionados',
+  pharmacy_snapshot: 'Salvar uma consulta das redes selecionadas',
+  pharmacy_read_snapshot: 'Ler resultados salvos das redes selecionadas',
+  pharmacy_prices: 'Consultar preços nas redes selecionadas',
+};
+
+export function createServer(monitor = null, hosted = null) {
   const server = new McpServer({ name: 'farmacias-br', title: 'FarmaFaro', version }, {
-    instructions: shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
+    instructions: (hosted ? 'Use pharmacy_chain_lookup for Raia and São João. Discover supported chains with pharmacy_retailers and use pharmacy_stock for stock across the listed retailers. ' : '') + shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
   });
   const registry = {
     registerTool(name, options, handler) {
@@ -480,7 +504,8 @@ export function createServer(monitor = null) {
       const description = [options.description, productNames, ...(usesLocation ? [shoppingLocation] : [])].join(' ');
       const run = monitor ? (args, extra) =>
         monitor.run(name, args, () => handler(args, extra), extra?._meta?.[releaseCheckMarker] === true) : handler;
-      return server.registerTool(name, {...options, description}, run);
+      const directoryTitle = hosted?.edition === 'directory' && directoryToolTitles[name];
+      return server.registerTool(name, {...(directoryTitle && {title:directoryTitle}), ...options, description}, run);
     },
   };
   registerDrogasilTools({
@@ -521,7 +546,9 @@ export function createServer(monitor = null) {
       } : handler);
     },
   }, z, retailPartners);
+  if (hosted) hostedTools(registry,{...hosted,descriptions,toolReply});
   for (const [name, description] of Object.entries(descriptions)) {
+    if (hosted && ['stock','retailers','search','product','suggest'].includes(name)) continue;
     registry.registerTool('pharmacy_' + name, { description, inputSchema: schemas[name],
       annotations: { readOnlyHint: name !== 'snapshot', destructiveHint: false, openWorldHint: !['retailers','read_snapshot'].includes(name) } }, async args => {
       const value = await request(name, args);
@@ -535,15 +562,15 @@ export function createServer(monitor = null) {
   return server;
 }
 
-export function mountMcp(app, serverForRequest) {
-  app.post('/mcp', async (req, res) => {
+export function mountMcp(app, serverForRequest, path='/mcp') {
+  app.post(path, async (req, res) => {
     const server = serverForRequest(req);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.once('close', () => { void server.close(); });
     await server.connect(transport);
     await transport.handleRequest(req, res, req.body);
   });
-  app.all('/mcp', (_req, res) => res.set('Allow', 'POST').sendStatus(405));
+  app.all(path, (_req, res) => res.set('Allow', 'POST').sendStatus(405));
 }
 
 export function localApp(monitor = null) {

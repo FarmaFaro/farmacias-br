@@ -15,8 +15,10 @@ if (values.hosted && values.http) throw new Error('Choose either --hosted or --h
 if (values.http || values.hosted) {
   const port = Number(values.port ?? 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid --port');
+  const queue = values.hosted && process.env.FARMAFARO_PANVEL_DB
+    ? new (await import('../src/panvel-queue.js')).PanvelQueue(process.env.FARMAFARO_PANVEL_DB) : null;
   const app = values.hosted
-    ? (await import('../src/hosted.js')).hostedApp({issuer:process.env.FARMAFARO_AUTHKIT_ISSUER, owner:process.env.FARMAFARO_OWNER_SUB, monitor})
+    ? (await import('../src/hosted.js')).hostedApp({queue,issuer:process.env.FARMAFARO_AUTHKIT_ISSUER, legacySnapshotSubject:process.env.FARMAFARO_LEGACY_SNAPSHOT_SUB ?? process.env.FARMAFARO_OWNER_SUB, monitor})
     : localApp(monitor);
   app.listen(port, '127.0.0.1', err => {
     if (err) throw err;

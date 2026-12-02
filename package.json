@@ -11,10 +11,13 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@sentry/core": "10.78.0",
+    "drogaraia-cli": "https://codeload.github.com/FarmaFaro/drogaraia-cli/tar.gz/9094a742c4a357e774d4a34dd2893ff780d243da",
     "drogariasaopaulo-cli": "https://codeload.github.com/farmafaro/drogariasaopaulo-cli/tar.gz/611670cd64d34cac6e0246d3ac7c9b8f44f5f4b1",
-    "drogasil-cli": "https://codeload.github.com/farmafaro/drogasil-cli/tar.gz/10ab26cfa10f16992bd32835e0d3a177989381df",
+    "drogasil-cli": "https://codeload.github.com/farmafaro/drogasil-cli/tar.gz/8acf48cd75bd0ce5da3d1a7319afba446599150d",
     "jose": "6.2.18",
     "paguemenos-cli": "https://codeload.github.com/farmafaro/paguemenos-cli/tar.gz/40cb5fb7e808de786eb48ed0e113da1df21a4b79",
+    "panvel-cli": "https://codeload.github.com/FarmaFaro/panvel-cli/tar.gz/8c477892878a8e0606326a64d92c381b6fca7f87",
+    "saojoao-cli": "https://codeload.github.com/FarmaFaro/saojoao-cli/tar.gz/a324276e3175b2bf08eb35e64c86cbdfa097f893",
     "zod": "^4.0.0"
   },
   "description": "Brazilian pharmacy catalogs, local offers and reported stock",

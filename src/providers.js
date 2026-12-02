@@ -6,14 +6,13 @@ import {
 import { retailer as pagueMenos, searchVerifiedCatalog } from 'paguemenos-cli';
 import { retailer as saoPaulo } from 'drogariasaopaulo-cli';
 
-function catalogRow(hit) {
-  const info = productInfo(hit);
-  const validLink = hit.url && new URL(hit.url, 'https://www.drogasil.com.br');
+export function catalogRow(hit, retailer = 'Drogasil', origin = 'https://www.drogasil.com.br', info = productInfo(hit)) {
+  const validLink = hit.url && new URL(hit.url, origin);
   return {
-    retailer: 'Drogasil', sku: String(hit.sku), gtin: hit.eanCode ? String(hit.eanCode) : null,
+    retailer, sku: String(hit.sku), gtin: hit.eanCode ? String(hit.eanCode) : null,
     name: hit.name, brand: hit.brand, type: info.type, pack: info.pack, facts: hit.details ?? {},
     dosageForm:hit.filters?.['Forma farmacêutica'], administrationRoute:hit.filters?.['Via de administração'],
-    productUrl: validLink?.origin === 'https://www.drogasil.com.br' ? validLink.href : null,
+    productUrl: validLink?.origin === origin ? validLink.href : null,
     currentPrice: info.referencePriceBRL ?? null, listPrice: null, currency: 'BRL', inStock: null,
     priceScope: 'catalog_reference', observedAt: new Date().toISOString(),
   };
@@ -50,7 +49,7 @@ const drogasil = {
   stores: listStores,
   directory: getStoreDirectory,
   async search(query, page, limit) {
-    return (await searchProducts(query, { page: page - 1, hitsPerPage: limit })).hits.map(catalogRow);
+    return (await searchProducts(query, { page: page - 1, hitsPerPage: limit })).hits.map(hit => catalogRow(hit));
   },
   async suggest(query, limit) {
     return (await medicationIntent(query)).suggestions.slice(0, limit);
@@ -68,10 +67,10 @@ const drogasil = {
   },
   async byGtin(gtin) {
     const {hits} = await searchProducts(gtin,{hitsPerPage:100});
-    return hits.filter(hit => String(hit.eanCode) === gtin).map(catalogRow);
+    return hits.filter(hit => String(hit.eanCode) === gtin).map(hit => catalogRow(hit));
   },
   async product(sku) {
-    return (await getProductsBySku([sku])).filter(Boolean).map(catalogRow);
+    return (await getProductsBySku([sku])).filter(Boolean).map(hit => catalogRow(hit));
   },
   async local(row, location, quantity, options = {}) {
     const { windows, coverage, expandedSearch } = await searchStockWindows(new Map([[row.sku, quantity]]), typeof location === 'string' ? { zipcode: location } : location, options);

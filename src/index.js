@@ -124,8 +124,8 @@ function summary(row, id) {
   return fields;
 }
 
-export async function suggestTerms(args, sources = providers) {
-  const {resumePurchase, ...params} = schemas.suggest.parse(args);
+export async function suggestTerms(args, sources = providers, schema = schemas.suggest) {
+  const {resumePurchase, ...params} = schema.parse(args);
   const result = await retailerSuggestions(params, sources, Boolean(resumePurchase));
   if (!resumePurchase || !result.suggestions.length) return result;
   const {request, index} = resumePurchase;
@@ -186,9 +186,9 @@ function catalogPackConflicts(products, {reportIncomplete = false} = {}) {
   return conflicts;
 }
 
-export async function searchCatalog(args, sources = providers, clarify = nameChoices) {
-  const { query, retailer, retailers, page, limit } = schemas.search.parse(args);
-  const ids = retailers ?? (retailer ? [retailer] : retailerIds);
+export async function searchCatalog(args, sources = providers, clarify = nameChoices, schema = schemas.search, defaultIds = retailerIds) {
+  const { query, retailer, retailers, page, limit } = schema.parse(args);
+  const ids = retailers ?? (retailer ? [retailer] : defaultIds);
   const choices = await clarify(query);
   if (choices.length) {
     const scope = retailer ? {retailer} : {retailers:ids};
@@ -203,7 +203,7 @@ export async function searchCatalog(args, sources = providers, clarify = nameCho
     try {
       const source = sources[id];
       let rows;
-      if (id !== 'drogasil' && source.byGtin && query.includes(' ') && requestsDrops(query)) {
+      if (id !== 'drogasil' && id !== 'drogaraia' && source.byGtin && query.includes(' ') && requestsDrops(query)) {
         const matches = await retailerComparison({retailer:id, query, includeGenerics:false}, source);
         rows = (matches.candidates ?? matches.products ?? []).slice((page - 1) * limit, page * limit);
       } else {
@@ -219,7 +219,7 @@ export async function searchCatalog(args, sources = providers, clarify = nameCho
           return fields;
         }) };
       if (sources[id].suggest && page === 1 && !rows.length) {
-        const completion = await suggestTerms({ query, retailer: id }, sources);
+        const completion = await retailerSuggestions({query, retailer:id, limit:7}, sources, false);
         group.suggestions = completion.suggestions.filter(term => termKey(term) !== termKey(query));
         group.suggestionStatus = completion.status === 'source_failed' ? 'source_failed'
           : group.suggestions.length ? 'suggestions' : 'no_suggestions';
@@ -233,8 +233,8 @@ export async function searchCatalog(args, sources = providers, clarify = nameCho
   return { page, limitPerRetailer: limit, results, ...(conflicts.length ? {presentationConflicts:conflicts} : {}) };
 }
 
-export async function getProduct(args, sources = providers) {
-  const { retailer, sku, skus, gtin } = schemas.product.parse(args);
+export async function getProduct(args, sources = providers, schema = schemas.product) {
+  const { retailer, sku, skus, gtin } = schema.parse(args);
   const source = sources[retailer];
   if (gtin) {
     const rows = (await source.byGtin(gtin)).filter(row => row.gtin === gtin);
@@ -244,7 +244,7 @@ export async function getProduct(args, sources = providers) {
   if (skus) {
     const found = new Map();
     for (const id of new Set(skus)) {
-      try { found.set(id, await getProduct({retailer,sku:id}, sources)); }
+      try { found.set(id, await getProduct({retailer,sku:id}, sources, schema)); }
       catch { found.set(id,{retailerId:retailer, status:'source_failed',products:[]}); }
     }
     return {retailerId:retailer, results:skus.map(id => ({sku:id,...found.get(id)}))};

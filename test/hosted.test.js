@@ -82,7 +82,7 @@ test('independent accounts discover the same complete pharmacy tools and can inv
     assert.ok(names.includes(name), name);
   }
   const directory = await call(memberToken, 'tools/call', {name:'pharmacy_retailers', arguments:{}});
-  assert.deepEqual(directory.result.structuredContent.retailers.map(row => row.retailer), ['Drogasil', 'Pague Menos', 'Drogaria São Paulo']);
+  assert.deepEqual(directory.result.structuredContent.retailers.map(row => row.retailer), ['Drogasil', 'Pague Menos', 'Drogaria São Paulo','Droga Raia','Farmácias São João']);
   assert.equal((await send({token:memberToken})).status, 405);
 });
 
@@ -144,4 +144,25 @@ test('desktop discovery and pharmacy calls have independent per-account limits',
   for (let i = 0; i < 3; i++) assert.equal((await send({token:other})).status, 405);
   assert.equal((await send({token:other})).status, 429);
   assert.equal((await call(other)).status, 200);
+});
+
+test('directory rejects direct requests and mixed maps before reaching the shared basket', async t => {
+  const calls = [];
+  const queue = {enqueue(owner, input) { calls.push({owner,input}); return {status:'queued'}; }};
+  const send = await client(t,{queue});
+  const token = await sign();
+  const invoke = (path, name, args) => send({path, token, rpc:{method:'tools/call',params:{name,arguments:args}}}).then(result);
+  const directory = '/mcp/directory';
+  const listed = await send({path:directory,token,rpc:{method:'tools/list',params:{}}}).then(result);
+  assert.doesNotMatch(JSON.stringify(listed.result.tools), /panvel/i);
+  const stock = {sku:'100',quantity:2,zipcode:'90010-190'};
+  assert.equal((await invoke(directory,'pharmacy_stock',{retailer:'panvel',...stock})).result.isError,true);
+  assert.equal((await invoke(directory,'pharmacy_stock',{retailer:'all',skus:{panvel:'100'},zipcode:stock.zipcode})).result.isError,true);
+  const all = (await invoke(directory,'pharmacy_stock',{retailer:'all',skus:{},zipcode:stock.zipcode})).result.structuredContent;
+  assert.equal(all.results.length,5);
+  assert.doesNotMatch(JSON.stringify(all),/panvel/i);
+  assert.equal(calls.length,0);
+  assert.equal((await invoke('/mcp','pharmacy_stock',{retailer:'panvel',...stock})).result.structuredContent.status,'queued');
+  assert.equal(calls.length,1);
+  assert.match(calls[0].owner,/^[a-f0-9]{64}$/);
 });

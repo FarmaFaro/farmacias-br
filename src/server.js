@@ -470,6 +470,29 @@ export function shoppingReply(response, args = {}) {
   ] };
 }
 
+const directoryToolTitles = {
+  get_medication_info: 'Consultar informações de medicamentos na Drogasil',
+  plan_purchase: 'Planejar a retirada de uma lista de compras',
+  search_products: 'Pesquisar no catálogo da Drogasil',
+  get_products: 'Consultar produtos por código na Drogasil',
+  find_nearby_stock: 'Encontrar estoque em filiais da Drogasil',
+  compare_products: 'Comparar apresentações na Drogasil',
+  compare_pharmacy_prices: 'Comparar preços entre farmácias',
+  collect_catalog_snapshot: 'Salvar uma consulta ao catálogo',
+  read_catalog_snapshot: 'Ler uma consulta de catálogo salva',
+  pharmacy_search: 'Pesquisar produtos nas redes selecionadas',
+  pharmacy_product: 'Consultar um produto por SKU ou código de barras',
+  pharmacy_suggest: 'Sugerir termos de busca nos catálogos',
+  pharmacy_compare: 'Comparar apresentações de um produto',
+  pharmacy_basket: 'Cotar a retirada de uma cesta em uma rede',
+  pharmacy_baskets: 'Comparar a retirada de uma cesta entre redes',
+  pharmacy_stores: 'Listar filiais das redes selecionadas',
+  pharmacy_info: 'Consultar informações dos catálogos selecionados',
+  pharmacy_snapshot: 'Salvar uma consulta das redes selecionadas',
+  pharmacy_read_snapshot: 'Ler resultados salvos das redes selecionadas',
+  pharmacy_prices: 'Consultar preços nas redes selecionadas',
+};
+
 export function createServer(monitor = null, hosted = null) {
   const server = new McpServer({ name: 'farmacias-br', title: 'FarmaFaro', version }, {
     instructions: (hosted ? 'Use pharmacy_chain_lookup for Raia and São João. Discover supported chains with pharmacy_retailers and use pharmacy_stock for stock across the listed retailers. ' : '') + shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
@@ -481,7 +504,8 @@ export function createServer(monitor = null, hosted = null) {
       const description = [options.description, productNames, ...(usesLocation ? [shoppingLocation] : [])].join(' ');
       const run = monitor ? (args, extra) =>
         monitor.run(name, args, () => handler(args, extra), extra?._meta?.[releaseCheckMarker] === true) : handler;
-      return server.registerTool(name, {...options, description}, run);
+      const directoryTitle = hosted?.edition === 'directory' && directoryToolTitles[name];
+      return server.registerTool(name, {...(directoryTitle && {title:directoryTitle}), ...options, description}, run);
     },
   };
   registerDrogasilTools({

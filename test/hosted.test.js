@@ -155,6 +155,10 @@ test('directory rejects direct requests and mixed maps before reaching the share
   const directory = '/mcp/directory';
   const listed = await send({path:directory,token,rpc:{method:'tools/list',params:{}}}).then(result);
   assert.doesNotMatch(JSON.stringify(listed.result.tools), /panvel/i);
+  for (const tool of listed.result.tools) {
+    assert.ok(tool.title?.trim(), tool.name + ' needs a directory display title');
+    assert.equal(typeof tool.annotations?.readOnlyHint, 'boolean', tool.name);
+  }
   const stock = {sku:'100',quantity:2,zipcode:'90010-190'};
   assert.equal((await invoke(directory,'pharmacy_stock',{retailer:'panvel',...stock})).result.isError,true);
   assert.equal((await invoke(directory,'pharmacy_stock',{retailer:'all',skus:{panvel:'100'},zipcode:stock.zipcode})).result.isError,true);

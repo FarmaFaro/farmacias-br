@@ -7,18 +7,31 @@ from urllib.parse import urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--url", required=True, help="HTTPS MCP endpoint")
+parser.add_argument("--url", help="HTTPS MCP endpoint")
 parser.add_argument("--output", type=Path, required=True, help="New ZIP file or marketplace directory")
-parser.add_argument("--format", choices=("claude-zip", "codex-marketplace"), default="claude-zip")
+parser.add_argument("--format", choices=("claude-zip", "claude-directory", "codex-marketplace"), default="claude-zip")
 args = parser.parse_args()
+if args.format == "claude-directory":
+    directory_url = "https://mcp.farmafaro.com/mcp/directory"
+    if args.url and args.url != directory_url:
+        parser.error("The directory package requires the directory endpoint")
+    args.url = directory_url
+elif not args.url:
+    parser.error("--url is required")
 url = urlsplit(args.url)
 if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.query or url.fragment:
     parser.error("Provide an HTTPS URL without embedded credentials, query or fragment")
 base = Path(__file__).resolve().parents[1] / "plugins" / "farmafaro"
 manifest = ".codex-plugin/plugin.json" if args.format == "codex-marketplace" else ".claude-plugin/plugin.json"
 files = {manifest: (base / manifest).read_bytes()}
-for path in sorted((base / "skills").glob("*/SKILL.md")):
-    files[path.relative_to(base).as_posix()] = path.read_bytes()
+if args.format == "claude-directory":
+    metadata = json.loads(files[manifest])
+    metadata["description"] = "Consulte catálogo, estoque e retirada na Drogasil, Pague Menos, Drogaria São Paulo, Droga Raia e Farmácias São João."
+    files[manifest] = (json.dumps(metadata, ensure_ascii=False, indent=2) + "\n").encode()
+    files["skills/consultar-farmacias/SKILL.md"] = (base.parents[1] / "deploy/claude-directory/SKILL.md").read_bytes()
+else:
+    for path in sorted((base / "skills").glob("*/SKILL.md")):
+        files[path.relative_to(base).as_posix()] = path.read_bytes()
 server_name = "farmafaro-cloud" if args.format == "codex-marketplace" else "farmacias-br"
 servers = {"mcpServers": {server_name: {"type": "http", "url": args.url}}}
 files[".mcp.json"] = (json.dumps(servers, indent=2) + "\n").encode()

@@ -37,7 +37,7 @@ function limitBySubject(limit) {
 
 export function hostedApp({
   issuer, legacySnapshotSubject, snapshotRoot = join(homedir(), '.local', 'share', 'farmafaro', 'accounts'),
-  monitor = null, keys, requestsPerMinute = 60, connectionRequestsPerMinute = 600,
+  monitor = null, keys, queue = null, requestsPerMinute = 60, connectionRequestsPerMinute = 600,
 }) {
   const domain = new URL(issuer);
   if (domain.protocol !== 'https:' || issuer !== domain.origin) throw new Error('Set the HTTPS origin of your WorkOS AuthKit environment');
@@ -55,10 +55,10 @@ export function hostedApp({
     if (req.get('origin') && req.get('origin') !== resource.origin) return res.sendStatus(403);
     next();
   });
-  app.get([metadataPath, metadataPath + '/mcp'], (_req, res) => res.json({
+  app.get([metadataPath, metadataPath + '/mcp',metadataPath + '/mcp/directory'], (_req, res) => res.json({
     resource:resource.href, authorization_servers:[issuer], bearer_methods_supported:['header'],
   }));
-  app.all('/mcp', async (req, res, next) => {
+  app.all(['/mcp','/mcp/directory'], async (req, res, next) => {
     const token = /^Bearer ([^\s]+)$/i.exec(req.get('authorization') ?? '')?.[1];
     if (!token) return res.set('WWW-Authenticate', challenge).sendStatus(401);
     let payload;
@@ -78,11 +78,13 @@ export function hostedApp({
     const allow = connectionRequest ? allowConnection : allowOperation;
     if (!allow(payload.sub, res)) return;
     // The original account retains its pre-migration database. Tool access is identical.
-    if (payload.sub === legacySnapshotSubject) return next();
     const account = createHash('sha256').update(issuer + '\0' + payload.sub).digest('hex');
+    res.locals.shopper=account;
+    if (payload.sub === legacySnapshotSubject) return next();
     withSnapshotDatabase(join(snapshotRoot, account, 'snapshots.sqlite3'), next);
   });
-  mountMcp(app, () => createServer(monitor));
+  mountMcp(app, req => createServer(monitor,{edition:'direct',queue,owner:req.res.locals.shopper}));
+  mountMcp(app, () => createServer(monitor,{edition:'directory'}),'/mcp/directory');
   // Keep Express parser errors and stacks out of production logs and replies.
   app.use((error, _req, res, next) => {
     if (res.headersSent) return next(error);

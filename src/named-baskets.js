@@ -6,6 +6,7 @@ import {crossRetailerPlans,numberedOffers} from 'paguemenos-cli/pickup-plans';
 import {providers} from './providers.js';
 import {basketGenericOutcomes} from './basket-generics.js';
 import {basketCoverage, expandedBranches, scopeExpansion} from './stock-coverage.js';
+import {distanceBasis} from './distance/text.js';
 export {basketCoverage} from './stock-coverage.js';
 import {nameChoices, choiceFollowup, retailerQuestion} from './name-choices.js';
 
@@ -45,6 +46,7 @@ export const purchaseSchema = z.strictObject({
   origin, items:z.array(item).min(1), store:z.literal('nearest').optional(),
   focus:z.literal('plans').optional().describe('Use for a shopping list asking only for itineraries, fewest stops or lowest basket total. Omit when the shopper wants product options or tables.'),
   expandSearch:z.boolean().optional().describe('Use after the user accepts the wider search.'),
+  distanceBasis,
 }).superRefine((args,ctx)=>{
   const ids=selectedRetailers(args);
   const issue=(message,path)=>ctx.addIssue({code:'custom',message,path});

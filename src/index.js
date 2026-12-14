@@ -11,6 +11,8 @@ import { snapshotFieldsSchema, snapshotQueriesSchema } from 'drogasil-cli/mcp-to
 import { providers } from './providers.js';
 import { nameChoices, choiceFollowup, clarifyLookup, retailerQuestion } from './name-choices.js';
 import { startSnapshots } from './snapshot-scopes.js';
+import { applyDistances } from './distance/index.js';
+import { distanceBasis } from './distance/text.js';
 
 export const retailerIds = Object.keys(providers);
 const retailer = z.enum(retailerIds);
@@ -62,7 +64,7 @@ export const schemas = {
   product: z.strictObject({ retailer, sku:sku.optional(), skus:z.array(sku).min(1).max(100).optional(),
     gtin:z.string().refine(validGtin, 'GTIN inválido').optional() }).refine(
     args => [args.sku,args.skus,args.gtin].filter(Boolean).length === 1, 'Informe SKU, SKUs ou GTIN'),
-  stores: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), ...location,
+  stores: z.strictObject({retailer:retailer.optional(), retailers:selection.optional(), ...location, distanceBasis,
     page:z.number().int().positive().default(1), limit:z.number().int().min(1).max(100).default(20)})
     .refine(v => Boolean(v.retailer) !== Boolean(v.retailers),'Selecione a rede ou as redes')
     .refine(v => !(v.zipcode && v.coordinates),'Informe apenas uma origem'),
@@ -89,7 +91,7 @@ export const schemas = {
     .refine(args => Boolean(args.retailer) !== Boolean(args.retailers), 'Selecione as redes para a coleta'),
   read_snapshot: z.strictObject({runId:z.string().uuid(), offset:z.number().int().min(0).default(0),
     limit:z.number().int().min(1).max(1000).default(20), fields:snapshotFieldsSchema(z)}),
-  stock: withLocation({ retailer, sku, quantity: z.number().int().min(1).max(1000).optional(),
+  stock: withLocation({ retailer, sku, distanceBasis, quantity: z.number().int().min(1).max(1000).optional(),
     includeAll:z.boolean().optional(), expandSearch:z.boolean().optional(), maxBranches:z.number().int().min(3).max(30).optional() })
     .refine(v=>!v.maxBranches || !!v.zipcode,'O limite de filiais exige CEP')
     .refine(v=>!(v.includeAll && v.quantity != null),'Escolha entre todas as lojas e uma quantidade mínima'),
@@ -475,6 +477,9 @@ export async function request(operation, input) {
     if (pending) return pending;
   }
   const result = await operations[operation](args);
+  // Branch distances from one shared origin, by car where a provider answers.
+  // A no-op unless DISTANCE_PROVIDERS names a provider.
+  if (['plan', 'stores', 'stock'].includes(operation)) return applyDistances(operation, args, result);
   if (operation === 'suggest' && !args.listAll && !args.declinedTerm && result.suggestions.length) {
     const choices = await nameChoices(args.query);
     if (choices.length > 1) {

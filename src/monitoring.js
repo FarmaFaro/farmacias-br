@@ -251,6 +251,8 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
       record({ operation: 'presentation_canary', retailer: 'drogasil', shape, outcome: passed ? 'ok' : 'canary_mismatch' }, true);
     },
     panvelPause(reason) { record({ operation:'panvel_queue', retailer:'Panvel', shape:reason, outcome:'upstream_failure' }); },
+    // A rejected key or a spent budget for a driving-distance provider.
+    distanceIssue(kind, provider) { record({ operation:'distance_provider', retailer:provider, shape:kind, outcome:'upstream_failure' }); },
     serviceExit(releaseCheck = false) { record({ operation: 'service', retailer: 'all', shape: 'unspecified', outcome: 'service_exit' }, releaseCheck); },
     async close() { clearInterval(timer); flushCounts(); return await transport.flush(4500); },
   };

@@ -50,3 +50,31 @@ Recovery reopens the browser, replays any pending basket journal and checks the 
 Run `scripts/check-hosted-chains.mjs` as the service user under Xvfb in the release directory with the worker stopped. It uses two test subjects trusted only on loopback, a temporary queue, the service account’s actual retailer session, and a separate signed-out profile for the expired-session check. Use `--chains-only` to test the catalog and retail routing without using a basket.
 
 Build the Claude directory distribution with `python3 scripts/package-remote-plugin.py --format claude-directory --output farmafaro-directory.zip`. The package pins the directory URL and ships five-chain instructions.
+
+## Driving distance, staging and deploys
+
+`plan_purchase`, `pharmacy_stores`, `pharmacy_stock` and `find_nearby_stock` can report driving distance and time from Google's Routes API for Drogasil, Pague Menos and Drogaria São Paulo. Every branch is measured from one origin: the coordinates the shopper sent, or the CEP geocoded once by Google and cached for up to 30 days. Only the five closest branches per chain by straight line, plus the stops a plan names, are sent to Google. Round-trip totals between stops stay in straight line. Each branch carries `distance` (`basis`, `provider`, `straightLineKm`, `drivingKm`, `drivingMin`) and each response carries `distanceInfo` with the attempts, a Portuguese guidance line and, when the shopper explicitly asked for driving and no provider answered, the notice “A distância de carro está temporariamente indisponível. As distâncias abaixo são em linha reta.” Without `DISTANCE_PROVIDERS`, results are unchanged.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `DISTANCE_PROVIDERS` | empty (off) | Ordered driving providers. Only `google` exists today. Straight line is always the last resort. |
+| `GOOGLE_MAPS_API_KEY` | none | Key restricted to Routes API and Geocoding API. Lives in `/etc/farmafaro/hosted.env` or `hosted-staging.env`. |
+| `DISTANCE_GOOGLE_MATRIX_PER_DAY` / `_PER_MONTH` | 280 / 9000 | Route elements FarmaFaro may use. Days and months follow Pacific time, as Google bills. |
+| `DISTANCE_GOOGLE_GEOCODE_PER_DAY` / `_PER_MONTH` | 90 / 2500 | Geocoding requests FarmaFaro may use. |
+| `DISTANCE_SHORTLIST` | 5 | Closest branches per chain sent to the driving provider. |
+| `DISTANCE_DB` | `~/.local/share/farmafaro/distance.sqlite3` | Usage counters and cached CEP points. Without it no paid call is made. |
+
+Units are reserved in a SQLite transaction before each call, so concurrent requests cannot pass a limit. A rejected key or a spent limit sends one Sentry event per hour (`operation:distance_provider`). A provider that fails three times in a row is skipped for five minutes. Set Google Cloud quotas and a budget alert as well; the defaults above keep staging and production together below Google's free monthly amounts.
+
+Staging (`farmafaro-mcp-staging.service`) listens only on `127.0.0.1:8792` with `--http`, its own key in `/etc/farmafaro/hosted-staging.env`, its own state in `/var/lib/farmafaro-staging` and no Sentry or Panvel queue. `farmafaro-staging-sync.timer` deploys each new commit on `main` to staging after `npm ci` and `npm test` pass. Non-secret settings live in `/etc/farmafaro-distance/{production,staging}.env`, which `farmafaro-deploy` may edit.
+
+Run `deploy/setup-distance.sh <commit>` once as root to install these pieces. Afterwards `farmafaro-deploy` deploys a tested commit to production:
+
+```sh
+farmafaro-build <40-character commit>
+sudo farmafaro-release publish <first 7 characters>
+sudo farmafaro-release activate production <first 7 characters>
+sudo farmafaro-release status
+```
+
+`activate` restores the previous release if the service does not stay up. To roll back by hand, activate the previous release id. `sudo farmafaro-release prune` keeps the releases in use and the five newest others.

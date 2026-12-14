@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "farmafaro": {
+      "type": "http",
+      "url": "https://mcp.farmafaro.com/mcp"
+    }
+  }
+}

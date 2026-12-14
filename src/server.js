@@ -18,6 +18,8 @@ import {purchaseDescription, purchaseSchema} from './named-baskets.js';
 import { providers, retailPartners } from './providers.js';
 import {hostedTools} from './hosted-retailers.js';
 import { operations, request, schemas } from './index.js';
+import {applyDistances, setDistanceAlertSink} from './distance/index.js';
+import {describeDistance, distanceBasis, distanceNotes} from './distance/text.js';
 
 const shoppingLocation = 'Use only the location the shopper supplied for this conversation, explicitly shared through the client, or specifically designated as a standing shopping location. A CEP seen in a previous chat, test or example gives no permission to mention or send it. When local availability needs an origin, ask once for a CEP or coordinates. A newly supplied location takes precedence.';
 const productNames = 'Accept a supplied SKU silently. Never ask for, mention, or display a SKU, its value, or a barcode in any user-facing reply, including errors and follow-ups. Identify products by name and presentation. Start the answer with the product name, even if the shopper supplied a number. When explaining a match across catalogs, cite the listings and say which brand, strength, form and pack they document. Use the name and presentation for follow-up choices.';
@@ -271,6 +273,8 @@ export function toolReply(name, args, value) {
       '\nResponda com o nome da apresentação e os preços das redes pedidas. A ficha de referência identifica a embalagem. Use checkedRetailers para explicar consultas pendentes.'});
   }
   if (name === 'info') content.push(...medicationSourceNotes(data));
+  const distanceText = distanceNotes(data.distanceInfo);
+  if (distanceText) content.unshift({type:'text', text:distanceText});
   content.push({type:'text', text:JSON.stringify(structuredContent)});
   return {content, structuredContent};
 }
@@ -334,10 +338,10 @@ function singlePickupReply(result) {
   const label = [product.name, product.manufacturer, product.type].filter(Boolean).join(' · ');
   const quantity = product.requestedQuantity === 1 ? 'uma caixa' : product.requestedQuantity+' caixas';
   const price = Number.isFinite(product.currentPrice) ? ', a '+currency.format(product.currentPrice)+' por caixa' : '';
-  const km = point.distanceKm.toLocaleString('pt-BR',{maximumFractionDigits:2});
+  const km = describeDistance(point.distance) ?? point.distanceKm.toLocaleString('pt-BR',{maximumFractionDigits:2}) + ' km em linha reta';
   const estimate = describePickupEstimate(point);
   return 'Segundo o site, dá para retirar '+quantity+' de '+label+price+', na '+address+
-    ' ('+km+' km em linha reta), a filial mais próxima entre as que ofereceram retirada.' +
+    ' ('+km+'), a filial mais próxima entre as que ofereceram retirada.' +
     (estimate ? ' Previsão de retirada: '+estimate+'.' : '');
 }
 
@@ -446,7 +450,7 @@ export function shoppingReply(response, args = {}) {
     const questions = pendingChoices.map(({retailerId,products}) => retailerNames[retailerId] + ': ' +
       new Intl.ListFormat('pt-BR',{type:'disjunction'}).format([...new Set(products.map(p => p.name))]) +
       '. Qual apresentação você prefere?');
-    const reply = [chains.length && 'Redes consultadas: ' + chains.join(', ') + '.',
+    const reply = [data.distanceInfo?.notice, chains.length && 'Redes consultadas: ' + chains.join(', ') + '.',
       itinerary, describeBasketGenerics(data.genericOutcomes, retailerNames),
       catalogMissSummary, guidance.packConflictGuidance, guidance.equivalenceGuidance,
       referenceChoices.length && 'Outras apresentações no catálogo de referência da Drogasil: ' + referenceChoices.join('. ') +
@@ -456,11 +460,11 @@ export function shoppingReply(response, args = {}) {
       native?.stockIncomplete && 'Parte do estoque das filiais ficou sem confirmação.',
       native?.priceIncomplete && 'Parte dos preços ficou sem confirmação.', ...questions].filter(Boolean).join('\n\n');
     const structuredContent = {focus:'plans', nextAction:guidance.nextAction, reply, orderEvidence:data.orderEvidence,
-      ...(pendingChoices.length && {pendingChoices})};
+      ...(pendingChoices.length && {pendingChoices}), ...(data.distanceInfo && {distanceInfo:data.distanceInfo})};
     observationSources.set(structuredContent, data);
     return {content:[{type:'text',text:reply}], structuredContent};
   }
-  const notes = [guidance.referencePresentationQuestion, describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,
+  const notes = [distanceNotes(data.distanceInfo), guidance.referencePresentationQuestion, describeBasketGenerics(data.genericOutcomes, retailerNames), itinerary,
     ...Object.entries(guidance).filter(([key]) => !['nextAction','referencePresentationQuestion'].includes(key)).map(([,text]) => text)].filter(Boolean);
   if (!notes.length) return response;
   const structuredContent = { ...data, ...guidance };
@@ -494,8 +498,9 @@ const directoryToolTitles = {
 };
 
 export function createServer(monitor = null, hosted = null) {
+  if (monitor?.distanceIssue) setDistanceAlertSink((kind, provider) => monitor.distanceIssue(kind, provider));
   const server = new McpServer({ name: 'farmacias-br', title: 'FarmaFaro', version }, {
-    instructions: (hosted ? 'Use pharmacy_chain_lookup for Raia and São João. Discover supported chains with pharmacy_retailers and use pharmacy_stock for stock across the listed retailers. ' : '') + shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion.'
+    instructions: (hosted ? 'Use pharmacy_chain_lookup for Raia and São João. Discover supported chains with pharmacy_retailers and use pharmacy_stock for stock across the listed retailers. ' : '') + shoppingLocation + ' ' + purchaseDescription + ' ' + productNames + ' ' + pickupGuidance + ' ' + addressGuidance + ' Use pharmacy_* tools for Pague Menos and Drogaria São Paulo. For their factual questions call pharmacy_info without a CEP. For a brand shopping request settle generic preference first. A named shopping list or a returning shopper’s selection goes straight to plan_purchase. Use the returned itinerary to answer. For fixed-store shopping use plan_purchase with store=nearest for any chain. Drogasil reports shelf quantities and supports 25 km expansion. When a result has distanceInfo, describe each branch distance as its guidance says and start with its notice when present.'
   });
   const registry = {
     registerTool(name, options, handler) {
@@ -540,10 +545,19 @@ export function createServer(monitor = null, hosted = null) {
       }
       const shared = name==='read_catalog_snapshot';
       const description = shared ? options.description : 'Drogasil only. ' + options.description;
-      return registry.registerTool(name,{...options,description},name === 'find_nearby_stock' ? async (args,extra) => {
-        const response = await handler(args,extra);
-        return response.structuredContent?.expandedSearch ? shoppingReply(response) : response;
-      } : handler);
+      if (name === 'find_nearby_stock') {
+        return registry.registerTool(name,{...options,inputSchema:{...options.inputSchema,distanceBasis},description},async ({distanceBasis:basis,...args},extra) => {
+          let response = await handler(args,extra);
+          const located = await applyDistances(name,{origin:args.origin,distanceBasis:basis},response.structuredContent);
+          if (located !== response.structuredContent) {
+            const notes = distanceNotes(located.distanceInfo);
+            response = {...response, structuredContent:located,
+              content:[...(notes ? [{type:'text',text:notes}] : []), {type:'text',text:JSON.stringify(located)}]};
+          }
+          return response.structuredContent?.expandedSearch ? shoppingReply(response) : response;
+        });
+      }
+      return registry.registerTool(name,{...options,description},handler);
     },
   }, z, retailPartners);
   if (hosted) hostedTools(registry,{...hosted,descriptions,toolReply});

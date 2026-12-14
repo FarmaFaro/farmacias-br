@@ -1,0 +1,11 @@
+[Unit]
+Description=Deploy the newest FarmaFaro main commit to staging
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=farmafaro-deploy
+Group=farmafaro-deploy
+ExecStart=/usr/local/bin/farmafaro-staging-sync
+TimeoutStartSec=15min

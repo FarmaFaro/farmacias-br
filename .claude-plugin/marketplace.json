@@ -8,6 +8,11 @@
       "name": "farmafaro",
       "source": "./plugins/farmafaro",
       "description": "Catálogos, preços locais e estoque de três redes de farmácias brasileiras."
+    },
+    {
+      "name": "farmafaro-cloud",
+      "source": "./plugins/farmafaro-cloud",
+      "description": "Servidor hospedado em mcp.farmafaro.com com login, as mesmas habilidades e distâncias de carro. Para Claude no navegador, no desktop e no celular."
     }
   ],
   "metadata": {

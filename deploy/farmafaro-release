@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Publishes tested builds and switches the production or staging release.
+# Installed as /usr/local/sbin/farmafaro-release and run with sudo by
+# farmafaro-deploy. It copies files and restarts services; it never runs
+# code from a build as root.
+set -euo pipefail
+umask 022
+
+base=/opt/farmafaro
+builds=/home/farmafaro-deploy/builds
+die() { echo "farmafaro-release: $*" >&2; exit 2; }
+release_id() { [[ ${1:-} =~ ^[0-9a-f]{7}$ ]] || die "expected a 7-character commit"; echo "$1"; }
+
+case ${1:-} in
+  publish)
+    id=$(release_id "${2:-}")
+    dest=$base/releases/$id
+    if [[ -d $dest ]]; then echo "$dest"; exit 0; fi
+    src=$builds/$id
+    [[ -f $src/.farmafaro-commit && $(head -c 7 "$src/.farmafaro-commit") == "$id" ]] || die "no tested build for $id"
+    tmp=$(mktemp -d "$base/releases/.$id.XXXXXX")
+    cp -a --no-preserve=ownership -- "$src/." "$tmp/"
+    chown -R root:root -- "$tmp"
+    chmod -R go-w -- "$tmp"
+    chmod 755 "$tmp"
+    mv -T -- "$tmp" "$dest"
+    echo "$dest"
+    ;;
+  activate)
+    case ${2:-} in
+      production) link=$base/current; unit=farmafaro-mcp.service ;;
+      staging) link=$base/staging; unit=farmafaro-mcp-staging.service ;;
+      *) die "activate production|staging <release>" ;;
+    esac
+    id=$(release_id "${3:-}")
+    [[ -d $base/releases/$id ]] || die "release $id is not published"
+    previous=$(readlink -f "$link" 2>/dev/null || true)
+    ln -sfn -- "$base/releases/$id" "$link.next"
+    mv -T -- "$link.next" "$link"
+    systemctl restart "$unit"
+    sleep 3
+    if ! systemctl is-active --quiet "$unit"; then
+      echo "farmafaro-release: $unit did not stay up on $id" >&2
+      if [[ -n $previous && -d $previous ]]; then
+        ln -sfn -- "$previous" "$link.next"
+        mv -T -- "$link.next" "$link"
+        systemctl restart "$unit"
+        echo "farmafaro-release: restored ${previous##*/}" >&2
+      fi
+      exit 1
+    fi
+    echo "${2} -> $id (previous ${previous##*/})"
+    ;;
+  status)
+    for name in current staging; do
+      printf '%s -> %s\n' "$name" "$(readlink -f "$base/$name" 2>/dev/null || echo none)"
+    done
+    for unit in farmafaro-mcp.service farmafaro-mcp-staging.service; do
+      printf '%s %s\n' "$unit" "$(systemctl is-active "$unit" || true)"
+    done
+    ;;
+  prune)
+    # Keeps the releases in use and the five newest others.
+    keep=$(for name in current staging; do readlink -f "$base/$name" 2>/dev/null || true; done)
+    mapfile -t releases < <(ls -1dt "$base"/releases/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f] 2>/dev/null || true)
+    kept=0
+    for dir in "${releases[@]}"; do
+      if grep -qxF -- "$dir" <<< "$keep"; then continue; fi
+      if (( kept < 5 )); then kept=$((kept + 1)); continue; fi
+      rm -rf -- "$dir"
+      echo "removed ${dir##*/}"
+    done
+    ;;
+  *)
+    die "usage: farmafaro-release publish <release> | activate production|staging <release> | status | prune"
+    ;;
+esac

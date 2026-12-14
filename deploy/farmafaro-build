@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Builds and tests one farmacias-br commit as the unprivileged deploy user.
+# Prints the build directory on success. Installed as /usr/local/bin/farmafaro-build.
+set -euo pipefail
+umask 022
+
+sha=${1:-}
+if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+  echo "usage: farmafaro-build <40-character commit of FarmaFaro/farmacias-br>" >&2
+  exit 2
+fi
+short=${sha:0:7}
+builds=${FARMAFARO_BUILDS:-$HOME/builds}
+dest=$builds/$short
+export PATH=/opt/farmafaro/node/bin:/usr/bin:/bin
+
+if [[ -f $dest/.farmafaro-commit && $(cat "$dest/.farmafaro-commit") == "$sha" ]]; then
+  echo "$dest"
+  exit 0
+fi
+
+mkdir -p "$builds"
+work=$(mktemp -d "$builds/.$short.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+curl -fsSL --retry 3 "https://codeload.github.com/FarmaFaro/farmacias-br/tar.gz/$sha" | tar -xz --strip-components=1 -C "$work"
+(
+  cd "$work"
+  npm ci --no-audit --no-fund
+  npm test
+) >&2
+echo "$sha" > "$work/.farmafaro-commit"
+chmod 755 "$work"
+rm -rf -- "$dest"
+mv -T -- "$work" "$dest"
+trap - EXIT
+echo "$dest"

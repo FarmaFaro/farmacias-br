@@ -1,5 +1,6 @@
 import {describePickupEstimate} from 'paguemenos-cli/fulfillment-timing';
 import {describeUnfilled, describePickupStop, describePlanDifference} from 'paguemenos-cli/pickup-plans';
+import {describeDistance} from './distance/text.js';
 
 export const currency = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 export const retailerNames = {drogasil:'Drogasil',paguemenos:'Pague Menos',drogariasaopaulo:'Drogaria São Paulo'};
@@ -22,7 +23,8 @@ export function itineraryText(result, defaultRetailer) {
       const branch = describePickupStop(stop);
       const label = branch.toLocaleLowerCase('pt-BR').startsWith(chain.toLocaleLowerCase('pt-BR')) ?
         branch : [chain, branch].filter(Boolean).join(' — ');
-      text.push((i+1) + '. ' + label);
+      const distance = describeDistance(stop.distance);
+      text.push((i+1) + '. ' + label + (distance ? ' (' + distance + ')' : ''));
       for (const pick of stop.pickups) {
         const price = Number.isFinite(pick.unitPriceBRL) ? currency.format(pick.unitPriceBRL) : 'preço a confirmar';
         const evidence = pick.evidence === 'quoted_pickup' ? 'retirada oferecida para a quantidade pedida' :

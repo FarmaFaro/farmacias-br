@@ -66,7 +66,7 @@ Build the Claude directory distribution with `python3 scripts/package-remote-plu
 
 Units are reserved in a SQLite transaction before each call, so concurrent requests cannot pass a limit. A rejected key or a spent limit sends one Sentry event per hour (`operation:distance_provider`). A provider that fails three times in a row is skipped for five minutes. Set Google Cloud quotas and a budget alert as well; the defaults above keep staging and production together below Google's free monthly amounts.
 
-Staging (`farmafaro-mcp-staging.service`) listens only on `127.0.0.1:8792` with `--http`, its own key in `/etc/farmafaro/hosted-staging.env`, its own state in `/var/lib/farmafaro-staging` and no Sentry or Panvel queue. `farmafaro-staging-sync.timer` deploys each new commit on `main` to staging after `npm ci` and `npm test` pass. Non-secret settings live in `/etc/farmafaro-distance/{production,staging}.env`, which `farmafaro-deploy` may edit.
+Staging (`farmafaro-mcp-staging.service`) listens only on `127.0.0.1:8792` with `--http`, its own key in `/etc/farmafaro/hosted-staging.env`, its own state in `/var/lib/farmafaro-staging` and no Sentry or Panvel queue. `farmafaro-staging-sync.timer` deploys each new commit on `main` to staging after `npm ci` and `npm test` pass. Non-secret settings live in `/etc/farmafaro-distance/{production,staging}.env`, which `farmafaro-deploy` may edit. `FARMAFARO_STAGING_MODE` in `staging.env` switches staging between `--http` and `--hosted` without root.
 
 Run `deploy/setup-distance.sh <commit>` once as root to install these pieces. Afterwards `farmafaro-deploy` deploys a tested commit to production:
 

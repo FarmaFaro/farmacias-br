@@ -1,0 +1,10 @@
+[Unit]
+Description=Check FarmaFaro main for a new staging release
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

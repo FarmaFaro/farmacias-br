@@ -1,4 +1,5 @@
 import {execFile} from 'node:child_process';
+import {distanceBasis} from './distance/text.js';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {z} from 'zod';
@@ -106,7 +107,7 @@ export function hostedTools(registry,{queue,owner,edition,descriptions,toolReply
     async args=>format(await siblingLookup(args)));
   const stock=z.strictObject({retailer:z.enum([...allowed,'all']),sku:sku.optional(),skus:z.partialRecord(ids,sku).optional(),
     quantity:z.number().int().min(1).max(1000).optional(),zipcode,coordinates,...(direct?{radiusKm:z.number().positive().max(250).optional()}:{}),
-    includeAll:z.boolean().optional(),expandSearch:z.boolean().optional(),maxBranches:z.number().int().min(3).max(30).optional()})
+    includeAll:z.boolean().optional(),expandSearch:z.boolean().optional(),maxBranches:z.number().int().min(3).max(30).optional(),distanceBasis})
     .refine(a=>Boolean(a.zipcode)!==Boolean(a.coordinates),'Informe CEP ou coordenadas.')
     .refine(a=>a.retailer==='all'?!!a.skus&&!a.sku:!!a.sku&&!a.skus,'Use sku para uma rede ou skus por rede para all.');
   registry.registerTool('pharmacy_stock',{title:'Consultar disponibilidade',description:'Check one retailer by its SKU or use all with a map of retailer-specific SKUs. Missing product identifiers are reported separately.'+

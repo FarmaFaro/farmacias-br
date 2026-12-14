@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Deploys the newest commit on main to staging when it changes.
+# Run by farmafaro-staging-sync.timer as farmafaro-deploy.
+# Installed as /usr/local/bin/farmafaro-staging-sync.
+set -euo pipefail
+export PATH=/opt/farmafaro/node/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/bin
+
+sha=$(git ls-remote https://github.com/FarmaFaro/farmacias-br refs/heads/main | cut -f1)
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "could not read main" >&2; exit 1; }
+deployed=$HOME/.staging-commit
+failed=$HOME/.staging-failed
+[[ -f $deployed && $(cat "$deployed") == "$sha" ]] && exit 0
+# A commit whose build or tests failed is not retried until main changes.
+[[ -f $failed && $(cat "$failed") == "$sha" ]] && exit 0
+
+if ! farmafaro-build "$sha" > /dev/null; then
+  echo "$sha" > "$failed"
+  echo "staging build failed for ${sha:0:7}" >&2
+  exit 1
+fi
+sudo -n /usr/local/sbin/farmafaro-release publish "${sha:0:7}"
+sudo -n /usr/local/sbin/farmafaro-release activate staging "${sha:0:7}"
+echo "$sha" > "$deployed"
+echo "staging now runs ${sha:0:7}"

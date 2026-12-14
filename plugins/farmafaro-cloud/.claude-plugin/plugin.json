@@ -1,0 +1,8 @@
+{
+  "name": "farmafaro-cloud",
+  "version": "0.6.0",
+  "description": "FarmaFaro hospedado: produtos, preços, estoque, retirada e distâncias na Drogasil, Pague Menos e Drogaria São Paulo, com login.",
+  "author": {
+    "name": "FarmaFaro"
+  }
+}

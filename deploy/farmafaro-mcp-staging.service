@@ -1,0 +1,31 @@
+[Unit]
+Description=FarmaFaro MCP staging (loopback only, no sign-in)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=farmafaro
+Group=farmafaro
+WorkingDirectory=/opt/farmafaro/staging
+Environment=HOME=/var/lib/farmafaro-staging
+Environment=PATH=/opt/farmafaro/node/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+# Staging has its own Google key and limits, and no Sentry or Panvel queue.
+EnvironmentFile=/etc/farmafaro/hosted-staging.env
+EnvironmentFile=-/etc/farmafaro-distance/staging.env
+# --http listens on 127.0.0.1 only. The tunnel never routes to this port.
+ExecStart=/opt/farmafaro/node/bin/node bin/server.js --http --port 8792
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/farmafaro-staging
+LimitCORE=0
+MemoryMax=768M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

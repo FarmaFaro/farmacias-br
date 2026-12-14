@@ -2,6 +2,7 @@
 // point so a different checkout region cannot explain a disappearing offer.
 import assert from 'node:assert/strict';
 import {openShoppingClient, quoteBrandOnlyCli, quoteMcp} from './lib/live-brand-basket.mjs';
+import {checkBasketPickupCoverage} from './lib/check-pickup-coverage.mjs';
 
 const [zipcode] = process.argv.slice(2);
 assert.match(zipcode ?? '', /^\d{5}-?\d{3}$/, 'Informe um CEP de teste');
@@ -17,9 +18,9 @@ const masks = [1,2,4,3,5,6,7];
 
 function retailerOffers(row) {
   const offers = new Set();
-  function add(item, branch, sku, evidence) {
+  function add(item, branch, sku, evidence, seller = null) {
     assert.ok(branch && sku && Number.isInteger(item));
-    offers.add(JSON.stringify([item, String(branch), String(sku), evidence]));
+    offers.add(JSON.stringify([item, String(branch), String(sku), evidence, seller]));
   }
   if (row.retailerId === 'drogasil') {
     for (const [item, table] of row.tables.entries()) {
@@ -31,19 +32,19 @@ function retailerOffers(row) {
     assert.ok(row.pickupPlans, 'A resposta não trouxe o planejamento individual de ' + row.retailerId);
     const local = row.pickupPlans.partialBasket ?? row.pickupPlans;
     for (const plan of local.plans) for (const stop of plan.stops) {
-      for (const pick of stop.pickups) add(pick.item, stop.branchId ?? stop.id, pick.sku, pick.evidence);
+      for (const pick of stop.pickups) add(pick.item, stop.branchId ?? stop.id, pick.sku, pick.evidence, pick.sellerId);
     }
   }
   assert.ok(offers.size, 'Faltou uma oferta local confirmada em ' + row.retailerId);
   return [...offers].sort();
 }
 
-function readPlans(data, ids, surface) {
+async function readPlans(data, ids, surface, stock) {
   assert.deepEqual(data.checkedRetailers, ids);
   assert.deepEqual(data.results.map(row => row.retailerId), ids);
   const basket = data.crossRetailerPlans ?? data.results[0].pickupPlans;
   assert.ok(basket, 'A resposta não trouxe o planejamento');
-  assert.ok(!basket.searchLimited && !basket.lookupFailures?.length, 'Planejamento ou cotação incompletos');
+  const partialCoverage = await checkBasketPickupCoverage(basket, data.optionTables, stock);
   assert.ok(data.results.every(row => row.status !== 'source_failed'), 'Uma rede falhou');
   const partial = basket.partialBasket;
   if (surface === 'MCP') assert.equal(data.nextAction, partial ? 'answer_with_partial_basket' : 'answer_with_plan');
@@ -90,7 +91,7 @@ function readPlans(data, ids, surface) {
   }
   assert.ok(ranks.stops && ranks.price, 'Faltou um dos dois objetivos');
   const offers = Object.fromEntries(data.results.map(row => [row.retailerId, retailerOffers(row)]));
-  return {filled:partial?.filledCount ?? items.length, offers, ...ranks};
+  return {filled:partial?.filledCount ?? items.length, offers, partialCoverage, ...ranks};
 }
 
 function checkExpansion(smaller, larger, description) {
@@ -114,18 +115,29 @@ function checkExpansion(smaller, larger, description) {
 const client = await openShoppingClient('check-basket-selections');
 try {
   const checks = new Map();
+  const quotes = new Map();
+  async function stock(retailer, sku, quantity) {
+    const key = JSON.stringify([retailer, sku, quantity]);
+    if (!quotes.has(key)) {
+      const response = await client.callTool({name:'pharmacy_stock', arguments:{retailer, sku, quantity, zipcode}},
+        undefined, {timeout:120000});
+      assert.ok(!response.isError, 'Falha na verificação independente da retirada');
+      quotes.set(key, response.structuredContent);
+    }
+    return quotes.get(key);
+  }
   for (const mask of masks) {
     const ids = retailers.filter((_,i) => mask & (1 << i));
     const args = {retailers:ids, items, origin};
-    const cli = readPlans(await quoteBrandOnlyCli(args), ids, 'CLI');
-    const mcp = readPlans(await quoteMcp(client,args), ids, 'MCP');
+    const cli = await readPlans(await quoteBrandOnlyCli(args), ids, 'CLI', stock);
+    const mcp = await readPlans(await quoteMcp(client,args), ids, 'MCP', stock);
     assert.deepEqual(mcp, cli, ids.join('+') + ': as superfícies divergiram; reconfira as ofertas');
     for (const [otherMask, previous] of checks) {
       if ((otherMask & mask) === otherMask) checkExpansion(previous, cli, otherMask + ' -> ' + mask);
     }
     checks.set(mask, cli);
     console.log(ids.join('+'), cli.filled+'/'+items.length, 'itens;', cli.stops.rank[0], 'parada(s);',
-      'menor subtotal R$', (cli.price.rank[0]/100).toFixed(2));
+      'menor subtotal R$', (cli.price.rank[0]/100).toFixed(2), '· avisos de cobertura parcial conferidos:', cli.partialCoverage.length);
   }
   assert.equal(checks.get(7).filled, items.length, 'O CEP de teste precisa permitir verificar uma cesta completa');
   assert.ok([1,2,4].every(mask => checks.get(mask).filled < items.length),

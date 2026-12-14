@@ -28,6 +28,28 @@ try {
     assert.ok(answer.suggestions.every(term => !/\bloratadina\b/iu.test(term)));
     assert.equal(answer.interaction,answer.suggestions.length ? 'awaiting_alternative_name' : 'awaiting_spelling');
     console.log(ids.join(' + '),answer.interaction);
+
+    const basket = {...scope,origin:{zipcode:origins[(mask - 1) % origins.length]},items:[
+      {query:'Tylenol 750 mg com 20 comprimidos',includeGenerics:false},
+      {query:'amoxic 500 mg',quantity:2,includeGenerics:false},
+    ]};
+    const question = await call('plan_purchase',basket);
+    assert.equal(question.confirmation.question,'Você quis dizer amoxicilina 500 mg?');
+    assert.deepEqual(question.results,[]);
+    const other = await call('pharmacy_suggest',question.confirmation.onNo);
+    const alternative = other.alternatives?.find(option=>/^amoxil 500\s*mg$/i.test(option.term));
+    assert.ok(alternative,ids.join(' + ') + ' alternate brand');
+    assert.equal(alternative.tool,'plan_purchase');
+    assert.deepEqual(alternative.onSelect,{...basket,items:[basket.items[0],{...basket.items[1],query:alternative.term}]});
+    if (mask === 7) {
+      const resumed = await call(alternative.tool,alternative.onSelect);
+      assert.deepEqual(resumed.results.map(group=>group.retailerId),ids);
+      for (const group of resumed.results) {
+        assert.equal(group.tables.length,2,group.retailerId);
+        assert.doesNotMatch(JSON.stringify(group.tables[1].choices ?? group.tables[1].candidates ?? []),
+          /500\s*mg\s*\/\s*5\s*ml/i,group.retailerId+' excluded the suspension');
+      }
+    }
   }
   const phrases = ['Patz GTS','Patz GTS em gotas, frasco de 20 mL'];
   const accepted = new Map();

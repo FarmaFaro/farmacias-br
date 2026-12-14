@@ -39,6 +39,50 @@ test('one-stop price and two-chain savings use properly quoted products',async()
   assert.deepEqual(r.crossRetailerPlans.comparison,{savingsBRL:2,extraStops:1,extraKm:null});
 });
 
+test('a joint pickup absent from the individual rows can minimize stops in a four-item cross-chain basket',async()=>{
+  const {shoppingReply,toolReply}=await import('../src/server.js');
+  const lines=['A','B','C','D'].map(query=>({query,brand:query,includeGenerics:false}));
+  for (const retailer of ['paguemenos','drogariasaopaulo']) {
+    const lookup = subset => {
+      const joint = subset.map(line=>line.query).join('') === 'ACD';
+      const offers = Object.fromEntries(subset.map(({query})=>[
+        query,[joint ? 3 : 2,joint ? 'Centro' : 'Filial '+query,query==='B' ? 'delivery' : 'pickup-in-point'],
+      ]));
+      const result = partner(offers,subset);
+      for (const product of result.items) {
+        for (const method of product.methods) {
+          method.address = {geoCoordinates:[origin.longitude + 0.01,origin.latitude]};
+        }
+      }
+      return result;
+    };
+    const args={origin,items:lines,retailers:['drogasil',retailer]};
+    const result=await planSelectedBaskets(args,{
+      resolve:assert.fail,
+      plan:async(id,subset)=>id===retailer ? lookup(subset) : {
+        branchChoices:subset.map(({query})=>query==='B' ? [{
+          name:query,sku:'b',packs:1,unitPriceBRL:6,
+          store:{id:'b',name:'Loja B',quantity:1,distanceKm:1,coordinates:origin},
+        }] : []),
+      },
+    });
+    const {plans,comparison,searchLimited}=result.crossRetailerPlans;
+    assert.deepEqual(result.completeRetailers,[]);
+    assert.equal(searchLimited,false);
+    assert.deepEqual(plans.map(p=>[p.stopCount,p.totalBRL]),[[2,15],[4,12]]);
+    const jointStop=plans[0].stops.find(stop=>stop.retailerId===retailer);
+    assert.equal(jointStop.name,'Centro');
+    assert.deepEqual(jointStop.pickups.map(p=>[p.item,p.evidence]),[[0,'quoted_pickup'],[2,'quoted_pickup'],[3,'quoted_pickup']]);
+    assert.equal(comparison.savingsBRL,3);
+    assert.equal(comparison.extraStops,2);
+    assert.ok(plans.every(p=>Number.isFinite(p.roundTripKm)));
+    const reply=shoppingReply(toolReply('plan_purchase',args,result));
+    assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
+    assert.match(reply.content[0].text,/Centro/);
+    assert.match(reply.content[0].text,/3,00.*2 paradas a mais/);
+  }
+});
+
 test('separate pickup points in one chain count as two, even with an unknown price',async()=>{
   const r=await report(items.slice(0,2),{drogasil:lines=>drug({},lines),
     paguemenos:lines=>partner({A:[null,'one'],B:[7,'two']},lines)},ids.slice(0,2));
@@ -160,6 +204,77 @@ test('overlapping assortments can fill the same basket with two of the three ret
   }
 });
 
+test('route-only MCP replies keep confirmed baskets and withhold unquoted combinations of table rows', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const {observations} = await import('../src/monitoring.js');
+  const r = await report(items, {
+    drogasil:lines => drug({A:10},lines),
+    paguemenos:lines => partner({B:[5,'Centro']},lines),
+    drogariasaopaulo:lines => partner({C:[4,'Estação']},lines),
+  });
+  // A quote for an individual item cannot establish that several items can be picked up together.
+  r.optionTables[0].rows.push({name:'Oferta individual avulsa',store:'Loja isolada',price:1});
+  r.results[0].catalogMisses = [{item:2,name:'Terceiro item',retailerId:'drogasil',reason:'no_match'}];
+  const args = {items,retailers:ids,focus:'plans'};
+  const raw = toolReply('plan_purchase',args,r);
+  const full = shoppingReply(raw);
+  const reply = shoppingReply(raw,args);
+  assert.equal(reply.structuredContent.focus,'plans');
+  assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
+  assert.deepEqual(reply.content,[{type:'text', text:reply.structuredContent.reply}]);
+  assert.match(reply.content[0].text,/3 lojas, subtotal estimado de R.\s*19,00/);
+  assert.match(reply.content[0].text,/estoque na filial/);
+  assert.match(reply.content[0].text,/retirada oferecida/);
+  assert.match(reply.content[0].text,/Terceiro item.*Drogasil/);
+  assert.doesNotMatch(JSON.stringify(reply),/Oferta individual avulsa|Loja isolada|optionTables|Limite a resposta|Apresente o plano|Aguarde um pedido/);
+  assert.equal(full.structuredContent.optionTables[0].rows.at(-1).name,'Oferta individual avulsa');
+  assert.deepEqual(observations('plan_purchase',args,reply.structuredContent),
+    observations('plan_purchase',args,full.structuredContent));
+});
+
+test('route focus preserves partial coverage, clarification and the native Drogasil plans', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const args = {focus:'plans',items};
+  const partial = await report(items,{
+    drogasil:lines=>drug({A:10},lines), paguemenos:lines=>partner({B:[5,'Centro']},lines),
+    drogariasaopaulo:()=>{throw Error('offline');},
+  });
+  let reply = shoppingReply(toolReply('plan_purchase',args,partial),args);
+  assert.equal(reply.structuredContent.nextAction,'answer_with_partial_basket');
+  assert.match(reply.content[0].text,/2 de 3/);
+  assert.match(reply.content[0].text,/falha na consulta/);
+  const pending = {status:'needs_generic_preference',pendingBrands:['Marca A'],results:[]};
+  assert.deepEqual(shoppingReply(toolReply('plan_purchase',args,pending),args).structuredContent.pendingBrands,['Marca A']);
+  const native = {status:'complete',plans:[{objective:'both',stopCount:1,totalBRL:6,roundTripKm:1,unfilled:[],
+    stops:[{id:'1',name:'Loja Central',pickups:items.map(i=>({name:i.query,packs:1,reportedStock:5,unitPriceBRL:2}))}]}],
+    searchComplete:false,stockIncomplete:true,priceIncomplete:true};
+  for (const d of [native,{results:[{...native,retailerId:'drogasil'}],checkedRetailers:['drogasil']}]) {
+    reply = shoppingReply(toolReply('plan_purchase',args,d),{...args,retailer:'drogasil'});
+    assert.equal(reply.structuredContent.focus,'plans');
+    assert.match(reply.content[0].text,/Drogasil — Loja Central/);
+    assert.match(reply.content[0].text,/entre as combinações verificadas/);
+    assert.match(reply.content[0].text,/estoque.*confirmação/i);
+    assert.match(reply.content[0].text,/preço.*confirmação/i);
+  }
+});
+
+test('a route-only partial basket asks about the actual local packs and retains the choices for a reply', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const missing = {item:1,name:'Segunda marca',outcomes:[{retailerId:'drogariasaopaulo',reason:'presentation_choice'}]};
+  const partialBasket = {requestedCount:2,filledCount:1,plans:[{objective:'both',totalBRL:5,
+    stopCount:1,roundTripKm:1,stops:[],unfilled:[missing]}]};
+  const choices = [{sku:'101',sellerId:'1',name:'Marca com 36 comprimidos'},
+    {sku:'103',sellerId:'1',name:'Marca com 36 comprimidos + Porta Blíster'}];
+  const args = {retailer:'drogariasaopaulo',items:items.slice(0,2),focus:'plans'};
+  const d = {pickupPlans:{partialBasket},tables:[{status:'matches'},{status:'choose_reference',choices}]};
+  const result = shoppingReply(toolReply('plan_purchase',args,d),args).structuredContent;
+  assert.match(result.reply,/1 de 2/);
+  assert.match(result.reply,/Drogaria São Paulo: Marca com 36 comprimidos ou Marca com 36 comprimidos \+ Porta Blíster/);
+  assert.match(result.reply,/Qual apresentação você prefere/);
+  assert.deepEqual(result.pendingChoices,[{retailerId:args.retailer,item:1,products:choices}]);
+  assert.doesNotMatch(result.reply,/101|103/);
+});
+
 test('shopper-facing MCP compares route length and names the branch at its address', async () => {
   const {shoppingReply} = await import('../src/server.js');
   const stop = {retailerId:'drogariasaopaulo',name:'Filial Praça',address:{street:'Rua Principal',number:'12'},
@@ -224,10 +339,11 @@ test('a limited search retains the verified partner trip in the first MCP answer
   const result = await report(lines,{
     paguemenos:subset=>partner({A:[2,'Centro'],C:[2,'Centro']},subset),
     drogariasaopaulo:subset=>partner({B:[2,'Praça'],D:[2,'Praça']},subset),
-    drogasil:subset=>({branchChoices:subset.map(({query})=>Array.from({length:28},(_,j)=>({
-      sku:query,name:query,packs:1,unitPriceBRL:10,
-      store:{id:String(j),name:'Filial '+j,quantity:1,distanceKm:1+j/10},
-    })))}),
+    drogasil:subset=>({branchChoices:subset.map(({query})=>Array.from({length:28},(_,j)=>{
+      const branch = Math.max(0,j-16);
+      return {sku:query+j,name:query,packs:1,unitPriceBRL:10,
+        store:{id:String(branch),name:'Filial '+branch,quantity:1,distanceKm:1+branch/10}};
+    }))}),
   });
   const reply=shoppingReply(toolReply('plan_purchase',{},result));
   assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
@@ -235,6 +351,90 @@ test('a limited search retains the verified partner trip in the first MCP answer
   assert.deepEqual(result.crossRetailerPlans.plans.map(p=>[p.stopCount,p.totalBRL]),[[1,40],[2,8]]);
   const text=reply.content[0].text;
   assert.match(text,/32,00.*1 parada a mais/);
+  assert.match(text,/Menor preço estimado entre as combinações verificadas/);
   assert.match(text,/combinações ficaram sem avaliação/);
   assert.doesNotMatch(text,/retirada ficaram sem confirmação/);
+});
+
+test('a retailer outage preserves confirmed baskets across every selected group', async t => {
+  const {shoppingReply, toolReply} = await import('../src/server.js');
+  const {observations} = await import('../src/monitoring.js');
+  const basket = items.slice(0, 2);
+  const prices = {drogasil:5, paguemenos:6, drogariasaopaulo:7};
+  const groups = [ ...ids.map(id => [id]), ...ids.map(id => ids.filter(other => other !== id)), ids ];
+
+  for (const selected of groups) {
+    for (const offline of groups.filter(group => group.every(id => selected.includes(id)))) {
+      await t.test(selected.join('+') + ' with outage at ' + offline.join('+'), async () => {
+        const available = selected.filter(id => !offline.includes(id));
+        const calls = new Set();
+        const providers = Object.fromEntries(ids.map(id => [id, subset => {
+          calls.add(id);
+          if (offline.includes(id)) throw Error('Provider unavailable');
+          const price = prices[id];
+          return id === 'drogasil'
+            ? {...drug({A:price, B:price}, subset), status:'complete'}
+            : {...partner({A:[price,'Centro'], B:[price,'Centro']}, subset), status:'fulfillable'};
+        }]));
+        const args = {retailers:selected, origin, items:basket};
+        const result = await report(basket, providers, selected);
+        const reply = shoppingReply(toolReply('plan_purchase', args, result)).structuredContent;
+        assert.deepEqual(calls, new Set(selected));
+        assert.deepEqual(new Set(reply.results.filter(row => row.status === 'source_failed').map(row => row.retailerId)), new Set(offline));
+        assert.deepEqual(new Set(reply.completeRetailers), new Set(available));
+        assert.equal(reply.coverage.canExpand, false);
+        const failures = observations('plan_purchase', args, result).filter(row => offline.includes(row.retailer));
+        assert.deepEqual(new Set(failures.map(row => row.retailer)), new Set(offline));
+        assert.ok(failures.every(row => row.outcome === 'upstream_failure'));
+
+        if (selected.length === 1) return;
+        const plans = reply.crossRetailerPlans.plans;
+        if (!available.length) return assert.deepEqual(plans, []);
+        assert.ok(plans.length > 0);
+        for (const plan of plans) {
+          assert.ok(plan.stops.every(stop => available.includes(stop.retailerId)));
+          assert.deepEqual(plan.stops.flatMap(stop => stop.pickups.map(pick => pick.item)).sort(), [0, 1]);
+        }
+        const lowest = Math.min(...available.map(id => basket.length * prices[id]));
+        assert.equal(Math.min(...plans.map(plan => plan.totalBRL)), lowest);
+      });
+    }
+  }
+});
+
+test('five-line basket ranks verified joint-only stops across all seven retailer selections', async () => {
+  const {shoppingReply,toolReply} = await import('../src/server.js');
+  const lines = ['A','B','C','D','E'].map(query=>({query,brand:query,includeGenerics:false}));
+  for (const selected of [ids.slice(0,1),ids.slice(1,2),ids.slice(2),ids.slice(0,2),
+    [ids[0],ids[2]],ids.slice(1),ids]) {
+    const seen = new Set();
+    const args = {origin,items:lines,retailers:selected};
+    const result = await planSelectedBaskets(args,{resolve:assert.fail, plan:async(id,subset) => {
+      seen.add(id);
+      if (id === 'drogasil') return {status:'partial',branchChoices:subset.map(({query}) => [{
+        name:query,sku:query,packs:1,unitPriceBRL:2,store:{id:query,name:'Drogasil '+query,quantity:1,distanceKm:1},
+      }])};
+      const key = subset.map(line=>line.query).join('');
+      const joint = key === (id === 'paguemenos' ? 'ACE' : 'BD');
+      return partner(Object.fromEntries(subset.map(({query}) => [query,
+        [joint ? 3 : 2,joint ? 'Filial conjunta' : 'Filial '+query]])),subset);
+    }});
+    assert.deepEqual([...seen].sort(),[...selected].sort());
+    const basket = result.crossRetailerPlans ?? result.results[0].pickupPlans;
+    assert.equal(basket.searchLimited,false);
+    const partnerA=selected.includes('paguemenos'), partnerB=selected.includes('drogariasaopaulo');
+    const stops = 5-(partnerA?2:0)-(partnerB?1:0);
+    const groupedItems = (partnerA?3:0)+(partnerB?2:0);
+    const trip = basket.plans[0];
+    assert.equal(trip.stopCount,stops);
+    assert.equal(trip.totalBRL,10+groupedItems);
+    assert.equal(basket.plans.at(-1).totalBRL,10);
+    assert.equal(basket.plans.at(-1).stopCount,5);
+    assert.deepEqual(trip.stops.flatMap(s=>s.pickups.map(p=>p.item)).sort(),[0,1,2,3,4]);
+    for (const stop of trip.stops.filter(s=>s.pickups.length>1)) {
+      assert.equal(stop.name,'Filial conjunta');
+      assert.ok(stop.pickups.every(p=>p.evidence==='quoted_pickup' && p.reportedStock===null));
+    }
+    assert.equal(shoppingReply(toolReply('plan_purchase',args,result)).structuredContent.nextAction,'answer_with_plan');
+  }
 });

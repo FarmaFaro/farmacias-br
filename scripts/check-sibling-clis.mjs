@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {checkPickupCoverage} from './lib/check-pickup-coverage.mjs';
 
 const execute=promisify(execFile);
 const origins=process.argv.slice(2);
@@ -20,8 +21,22 @@ for(const [i,[retailer,sku]] of Object.entries(samples).entries()) {
   const pkg=JSON.parse(await readFile(resolve(dir,'package.json'),'utf8'));
   const cli=resolve(dir,pkg.bin[retailer]);
   async function call(command,...args) {
-    const {stdout}=await execute(process.execPath,[cli,command,...args,'--json'],options);
-    return JSON.parse(stdout);
+    let result, exitCode = 0;
+    try {
+      result = await execute(process.execPath,[cli,command,...args,'--json'],options);
+    } catch (error) {
+      if (command !== 'compare' || error.code !== 2 || !error.stdout) {
+        throw new Error(retailer+' '+command+' failed (exit '+(error.code ?? 'unknown')+')');
+      }
+      result = error;
+      exitCode = error.code;
+    }
+    const data = JSON.parse(result.stdout);
+    if (command === 'compare') {
+      assert.equal(exitCode, data.status === 'partial' ? 2 : 0, 'Unexpected comparison exit code');
+      checkPickupCoverage(data.status,'matches',data.products,'verified_for_cep');
+    }
+    return data;
   }
   assert.ok((await call('suggest','lorata')).includes('loratadina')); checks++;
   assert.ok((await call('search','loratadina','--limit','1')).length); checks++;

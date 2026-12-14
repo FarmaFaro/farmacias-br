@@ -10,7 +10,7 @@ const retailers = splitPickup ? ['drogasil','paguemenos'] : ['paguemenos','droga
 const items = [
   {query:'Dimorf em gotas', brand:'Dimorf', includeGenerics:false},
   splitPickup
-    ? {query:'Solução fisiológica Dauf Pro Soro 0,9% 500 mL', brand:'Dauf', includeGenerics:false}
+    ? {query:'soro Dauf Pro de 500 mL', brand:'Dauf Pro', includeGenerics:false}
     : {query:'Descongestionante nasal spray Ever Care', brand:'Ever Care', includeGenerics:false},
 ];
 function verifySplit(result) {
@@ -18,7 +18,7 @@ function verifySplit(result) {
   assert.deepEqual(result.completeRetailers, [], 'Uma só rede passou a atender a cesta');
   const missed = [result.results[0].tables[1], result.results[1].tables[0]];
   for (const table of missed) {
-    assert.ok(['no_match','no_reference','no_stock'].includes(table.status),
+    assert.ok(['no_match','no_reference','no_stock','selected_at_other_retailer'].includes(table.status),
       'Ausência da opção não verificada: ' + table.status);
   }
   for (const plan of result.crossRetailerPlans.plans) {
@@ -44,7 +44,7 @@ function verifySplit(result) {
 }
 
 function chosenProducts(result) {
-  assert.deepEqual(result.checkedRetailers,retailers);
+  assert.deepEqual(result.requestedRetailers ?? result.checkedRetailers,retailers);
   const plan = result.crossRetailerPlans?.plans?.[0];
   assert.ok(plan, 'A consulta atual precisa oferecer retirada para ambas as apresentações');
   if (splitPickup) verifySplit(result);
@@ -58,7 +58,8 @@ function chosenProducts(result) {
       assert.match(line.name, line.item === 0 ? /dimorf/i : secondProduct);
       if (line.item === 0) assert.match(line.name, /solu[çc][ãa]o|gotas/i);
       assert.ok(!choices[line.item]);
-      choices[line.item] = {retailer:stop.retailerId,sku:line.sku,name:line.name};
+      if (line.evidence === 'quoted_pickup') assert.ok(line.sellerId,'Vendedor ausente na oferta de retirada');
+      choices[line.item] = {retailer:stop.retailerId,sku:line.sku,name:line.name,seller:line.sellerId};
     }
   }
   assert.ok(items.every((_,i)=>Boolean(choices[i])));
@@ -77,13 +78,21 @@ try {
   for (const [surface,lookup] of [['CLI',cli],['MCP',mcp]]) {
     const result = await lookup(items);
     const chosen = chosenProducts(result);
-    const retained = items.map((line,i) => ({...line,selectedSkus:{[chosen[i].retailer]:chosen[i].sku}}));
+    const retained = items.map((line,i) => {
+      const {retailer,sku,seller} = chosen[i];
+      const row = result.optionTables[i].rows.find(r => r.retailerId === retailer && String(r.sku) === String(sku) && r.sellerId === seller);
+      assert.match(row?.option ?? '',/^[A-Z]+[1-9]\d*$/);
+      return {...line,chosenRetailer:row.retailerId,selectedSkus:{[retailer]:row.sku},...(seller && {sellers:{[retailer]:seller}})};
+    });
     const refreshed = await lookup(retained);
     assert.deepEqual(chosenProducts(refreshed),chosen);
     for (const [i,choice] of chosen.entries()) {
+      assert.deepEqual(refreshed.optionTables[i].rows.map(row=>[row.retailerId,row.sku,row.sellerId]),
+        [[choice.retailer,String(choice.sku),choice.seller]]);
       const table = refreshed.results.find(r=>r.retailerId===choice.retailer).tables[i];
       const options = table.choices ?? table.rows;
       assert.ok(options?.length && options.every(p=>String(p.sku)===String(choice.sku)));
+      if (choice.seller) assert.ok(options.every(p=>p.sellerId===choice.seller));
     }
     const plan = refreshed.crossRetailerPlans.plans[0];
     console.log(surface,chosen.map(p=>p.name).join(' + '),plan.stopCount+' parada(s)',plan.totalBRL+' BRL');

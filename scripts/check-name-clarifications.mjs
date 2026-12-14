@@ -1,6 +1,8 @@
 // Live catalog acceptance through stdio MCP. No lookup requires an origin.
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -9,6 +11,15 @@ const endpoint = process.env.FARMACIAS_TEST_MCP_URL;
 const transport = endpoint
   ? new StreamableHTTPClientTransport(new URL(endpoint))
   : new StdioClientTransport({command:process.execPath,args:[fileURLToPath(new URL('../bin/server.js', import.meta.url))],env:{FARMACIAS_SENTRY_DSN:''}});
+const execute = promisify(execFile);
+const cliEntry = fileURLToPath(new URL('../bin/farmacias.js', import.meta.url));
+async function cli(operation, term, retailers, ...options) {
+  const {stdout} = await execute(process.execPath,
+    [cliEntry, operation, term, '--retailers', retailers.join(','), ...options],
+    {timeout:120000, maxBuffer:8 * 1024 * 1024});
+  return JSON.parse(stdout);
+}
+
 async function call(name, args) {
   const response = await client.callTool({name, arguments:args}, undefined, {timeout:120000});
   assert.ok(!response.isError, name + ' failed');
@@ -107,6 +118,29 @@ try {
       assert.ok(group.products.length && group.products.every(product =>
         product.activeIngredients?.some(name => /\bmorfina\b/i.test(name))), group.retailerId);
     }
+    if (retailers.includes('paguemenos') && retailers.includes('drogariasaopaulo')) {
+      const contested = yes.results.flatMap(group => group.products).filter(row =>
+        /30\s*mg.*60\s+(?:cápsulas|comprimidos)/i.test(row.name));
+      if (new Set(contested.map(row => row.gtin)).size === 1 &&
+          contested.some(row => /cápsulas/i.test(row.name)) && contested.some(row => /comprimidos/i.test(row.name))) {
+        assert.ok(yes.presentationConflicts?.some(group => group.gtin === contested[0].gtin),
+          'Divergent forms still advertised by these retailers must reach the shopper response');
+      }
+    }
+    const proposed = await cli('search', 'morfi', retailers);
+    assert.equal(proposed.confirmation.question, first.reply);
+    const acceptedCli = await cli('search', proposed.confirmation.onYes.query, retailers);
+    assert.deepEqual(acceptedCli.results.map(row => row.retailerId), retailers);
+    for (const group of acceptedCli.results) {
+      assert.ok(group.products.length && group.products.every(product =>
+        product.activeIngredients?.some(name => /\bmorfina\b/i.test(name))), group.retailerId);
+    }
+    const no = proposed.confirmation.onNo;
+    const others = await cli('suggest', no.query, retailers, '--declined-term', no.declinedTerm);
+    assert.deepEqual(others.results.map(row => row.retailerId), retailers);
+    assert.equal(others.status, declined.status);
+    assert.deepEqual(others.suggestions, declined.suggestions);
+    assert.ok(others.suggestions.every(term => !/\bmorfina\b/i.test(term)));
     console.log(retailers.join(' + ') + ' passed');
   }
   const uncertain = await call('pharmacy_search',{retailers:all,query:'Rivortil via sublingual 2 mg'});

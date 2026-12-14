@@ -1,6 +1,8 @@
 import { nameChoices, namePrompt } from 'drogasil-cli/medication-catalog';
 export { nameChoices };
 
+export const retailerQuestion = 'Em qual farmácia você viu esse produto? Se preferir, posso procurar pelo nome que aparece na caixa.';
+
 export function choiceFollowup(choices, tool, select, alternatives) {
   const question = namePrompt(choices);
   if (choices.length > 1) {
@@ -23,8 +25,8 @@ export async function clarifyLookup(tool, args, scope, clarify = nameChoices) {
       : {...args, query:term};
     const alternatives = {...scope, query};
     if (choices.length === 1 && ['pharmacy_info', 'get_medication_info'].includes(tool)) {
-      const {scope:factScope, page, limit} = args;
-      alternatives.resumeInfo = {tool, queries, index, scope:factScope, page, limit};
+      const {scope:factScope, page, limit, focus} = args;
+      alternatives.resumeInfo = {tool, queries, index, scope:factScope, page, limit, ...(focus && {focus})};
     }
     return {status:'needs_name_confirmation', ...choiceFollowup(choices, tool, select, alternatives)};
   }

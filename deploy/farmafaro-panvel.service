@@ -1,0 +1,22 @@
+[Unit]
+Description=FarmaFaro Panvel pickup worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=farmafaro
+Group=farmafaro
+WorkingDirectory=/opt/farmafaro/current
+Environment=HOME=/var/lib/farmafaro
+Environment=PATH=/opt/farmafaro/node/bin:/usr/bin:/bin
+EnvironmentFile=/etc/farmafaro/monitor.env
+ExecStart=/usr/bin/flock --no-fork --nonblock /var/lib/farmafaro/.panvel-cli/worker.lock /usr/bin/xvfb-run -a /opt/farmafaro/node/bin/node bin/panvel-worker.js
+KillMode=control-group
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+PrivateTmp=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

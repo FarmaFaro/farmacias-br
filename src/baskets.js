@@ -1,9 +1,8 @@
-import { planPurchase, samePack } from 'drogasil-cli';
+import { agreeOnRetailPack, planPurchase, samePack } from 'drogasil-cli';
 import { retailerBasket } from 'drogasil-cli/retailer-workflows';
 
 export async function compareBaskets({items,retailers,zipcode,coordinates}, sources, plan = planPurchase) {
-  // The first selected retailer with a verified presentation supplies the identity
-  // for each barcode. Each subsequent offer still has to match that physical pack.
+  // Collect the selected catalogs before choosing a presentation or requesting a quote.
   const origin = coordinates ?? { zipcode };
   const localPriceScope = coordinates ? 'verified_for_coordinates' : 'verified_for_cep';
   const anchors=new Map(), catalogs=new Map();
@@ -14,17 +13,38 @@ export async function compareBaskets({items,retailers,zipcode,coordinates}, sour
       try {
         const rows=(await sources[id].byGtin(gtin)).filter(r=>r.gtin===gtin && samePack(r,r));
         catalog.set(gtin,rows);
-        if(!anchors.has(gtin) && rows.length && rows.every(row=>samePack(rows[0],row))) anchors.set(gtin,rows[0]);
       } catch { catalog.set(gtin,null); }
     }
     catalogs.set(id,catalog);
   }
+  for (const gtin of codes) {
+    const packs = retailers.flatMap(id => (catalogs.get(id).get(gtin) ?? []).map(row => ({...row,retailer:id})));
+    anchors.set(gtin, agreeOnRetailPack(packs));
+  }
+  const identities = items.map(({gtin,selectedPack}) => {
+    if (!selectedPack) return anchors.get(gtin);
+    const rows = catalogs.get(selectedPack.retailer)?.get(gtin);
+    if (!rows) return {status:'source_failed'};
+    const chosen = rows.filter(row => String(row.sku) === selectedPack.sku);
+    if (!chosen.length) return {status:'selected_pack_unavailable'};
+    return agreeOnRetailPack(chosen);
+  });
   const results=[];
   for(const retailer of retailers) {
     const lines=[],pending=[];
-    for(const {gtin,quantity,sellers} of items) {
+    for(const [i,{gtin,quantity,sellers,selectedPack}] of items.entries()) {
       const rows=catalogs.get(retailer).get(gtin);
-      const offers=rows?.filter(row=>anchors.has(gtin) && samePack(anchors.get(gtin),row) &&
+      const identity=identities[i];
+      if (selectedPack && !identity.product) {
+        pending.push({gtin, ...identity, selectedPack});
+        continue;
+      }
+      if (rows?.length && identity.status === 'presentation_unconfirmed') {
+        pending.push({gtin, status:identity.status, candidates:identity.candidates, question:identity.question});
+        continue;
+      }
+      const offers=rows?.filter(row=>identity.product && samePack(identity.product,row) &&
+        (selectedPack?.retailer !== retailer || String(row.sku) === selectedPack.sku) &&
         (!sellers?.[retailer] || row.sellerId===sellers[retailer]));
       if(offers?.length===1) lines.push({sku:offers[0].sku,sellerId:offers[0].sellerId,quantity});
       else pending.push({gtin,status:!rows?'source_failed':offers?.length?'choose_offer':'no_verified_pack',

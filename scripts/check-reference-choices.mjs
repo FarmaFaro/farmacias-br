@@ -31,9 +31,11 @@ try {
   await client.connect(transport);
   const first = await ask('Teutozol');
   assert.equal(first.nextAction,'clarify_presentation','O catálogo atual precisa oferecer uma escolha de referência para este teste.');
+  assert.match(first.referencePresentationQuestion, /catálogo de referência da Drogasil/);
   for (const group of first.results) {
     const [table] = group.tables;
     assert.equal(table.referenceCatalog,'drogasil');
+    for (const title of table.presentationChoices) assert.ok(first.referencePresentationQuestion.includes(title));
     for (const n of [28,56]) assert.ok(table.presentationChoices.some(title=>title.includes(n+' cápsulas')));
     assert.deepEqual(table.choices,[]);
     assert.deepEqual(table.verifiedChoices,[]);

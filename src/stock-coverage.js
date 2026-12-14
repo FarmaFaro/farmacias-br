@@ -1,14 +1,34 @@
-// A checkout quote can verify pickup, but only explicit branch counts prove
-// that the entire selected local search returned zero.
+export function localCoverage(result) {
+  return result.coverage ?? result.purchase?.coverage;
+}
+
+// A branch count and a pickup offer are independent observations. An offer can
+// prevent widening even if that retailer's physical counts were all zero.
 export function basketCoverage(results, fixed) {
-  if (results.length === 1 && results[0].coverage) return results[0].coverage;
-  const known = results.every(r => Number.isInteger(r.coverage?.checkedStores) && r.coverage.checkedStores > 0);
-  const stockUnknown = !known || results.some(r => r.coverage.stockUnknown !== false || r.stockIncomplete);
-  const allZero = !stockUnknown && results.every(r => r.coverage.allZero === true);
-  return {checkedStores:known ? results.reduce((sum,r) => sum + r.coverage.checkedStores,0) : null,
-    radiusKm:known && results.every(r => Number.isFinite(r.coverage.radiusKm))
-      ? Math.min(...results.map(r => r.coverage.radiusKm)) : null,
-    allZero, stockUnknown, canExpand:!fixed && allZero && results.some(r => r.coverage.canExpand === true)};
+  const windows = results.map(localCoverage);
+  const incomplete = results.some(r => r.stockIncomplete || r.purchase?.stockIncomplete);
+  const blocked = fixed || incomplete || windows.some(c => c?.expansionBlockedByCheckout);
+  if (windows.length === 1 && windows[0]) {
+    const coverage = windows[0];
+    return blocked && coverage.canExpand ? {...coverage,canExpand:false} : coverage;
+  }
+  const known = windows.length > 0 && windows.every(c => Number.isInteger(c?.checkedStores) && c.checkedStores > 0);
+  const stockUnknown = !known || incomplete || windows.some(c => c.stockUnknown !== false);
+  const allZero = !stockUnknown && windows.every(c => c.allZero === true);
+  return {checkedStores:known ? windows.reduce((sum,c) => sum + c.checkedStores,0) : null,
+    radiusKm:known && windows.every(c => Number.isFinite(c.radiusKm))
+      ? Math.min(...windows.map(c => c.radiusKm)) : null,
+    allZero, stockUnknown, canExpand:!blocked && allZero && windows.some(c => c.canExpand === true)};
+}
+
+// Clients can read both the overall decision and each retailer's instructions.
+export function scopeExpansion(result, allowed) {
+  if (allowed) return result;
+  if (result.coverage?.canExpand) result = {...result, coverage:{...result.coverage,canExpand:false}};
+  if (result.purchase?.coverage?.canExpand) {
+    result = {...result, purchase:{...result.purchase,coverage:{...result.purchase.coverage,canExpand:false}}};
+  }
+  return result;
 }
 
 // Keep the spelling of each published component, including shortened district names.
@@ -26,6 +46,7 @@ function sumCounts(counts) {
 }
 
 export function expandedBranches(results, attempted = false) {
+  const local = results.map(localCoverage);
   const windows = results.map(group=>group.expandedSearch ?? group.purchase?.expandedSearch);
   if (!attempted && !windows.some(Boolean)) return null;
   const stores = windows.flatMap((window,index) =>
@@ -37,11 +58,11 @@ export function expandedBranches(results, attempted = false) {
   inRange.sort((a,b)=>a.distanceKm-b.distanceKm || a.retailerId.localeCompare(b.retailerId) || String(a.id).localeCompare(String(b.id)));
   const partial = inRange.length !== stores.length || results.some((group,index)=>
     windows[index] ? windows[index].partial : group.status==='source_failed' ||
-      !(group.coverage?.allZero && group.coverage.radiusKm >= 25));
+      !(local[index]?.allZero && local[index].radiusKm >= 25));
   const checkedStores = sumCounts(results.map((group,index) => {
     if (windows[index]) return windows[index].checkedStores;
     // A larger local window proves zero inside 25 km, but counts stores outside it too.
-    return group.coverage?.radiusKm === 25 ? group.coverage.checkedStores : null;
+    return local[index]?.radiusKm === 25 ? local[index].checkedStores : null;
   }));
   const totalStockedStores = partial ? null : sumCounts(windows.map(window => {
     if (!window) return 0;

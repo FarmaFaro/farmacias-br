@@ -17,6 +17,26 @@ Em 28 de novembro de 2026, o Farmácias BR comparou seu resolvedor local com o O
 
 O [teste de seleção de apresentações](../../scripts/name-resolution/README.md) mede outra etapa. Com títulos reais das três redes, houve uma troca indevida de apresentação pelo Jev em 32 decisões. A seleção do nome e a verificação da apresentação precisam de testes próprios.
 
+## Decisão com a mesma lista de candidatos
+
+Em 29 de novembro repetimos a seleção local com as regras empacotadas no Farmácias BR 0.5.83. Na medição de 28 de novembro o resolvedor local consultou o catálogo completo e sua escolha só foi aceita se estivesse na lista. No novo teste ele recebe, em cada rodada, os nomes na mesma ordem e as mesmas indicações de fonte que as APIs receberam. Pode usar o dicionário de DCBs e traduções empacotado. Pode escolher um nome apresentado ou pedir esclarecimento. As respostas das APIs vêm da medição gravada de 28 de novembro. Os cenários já eram conhecidos durante o desenvolvimento.
+
+| Estratégia sobre as listas congeladas | Nome correto | Esclarecimento esperado | Nome errado | Deixou de sugerir o nome disponível | Consultas externas |
+|---|---:|---:|---:|---:|---:|
+| Seleção local da 0.5.83 | 168 | 88 | 4 | 4 | 0 |
+| OpenAI Decisions em toda lista com candidatos | 148 | 88 | 4 | 24 | 236 |
+| Jev em toda lista com candidatos | 172 | 80 | 12 | 0 | 236 |
+| Local, com Decisions quando pedir esclarecimento e houver candidatos | 168 | 84 | 8 | 4 | 64 |
+| Local, com Jev na mesma condição | 172 | 80 | 12 | 0 | 64 |
+
+São 66 cenários repetidos quatro vezes. O erro local ocorreu nas quatro repetições de “dexa”, com duas alternativas documentadas. O Jev usado como segunda opinião acertou “zoupidenn” nas quatro repetições e introduziu oito escolhas indevidas entre “predniso” e “prednisona”. O Decisions, na mesma função, introduziu quatro escolhas indevidas e não recuperou nenhum nome adicional. Mantemos o pedido de esclarecimento ao usuário. Os resultados medem seleção de nome em uma lista congelada. A recuperação do nome pelo catálogo em uso tem medição própria na seção seguinte.
+
+O comando abaixo reproduz as cinco estratégias a partir das respostas gravadas, sem chaves nem chamadas externas. A latência local dessa repetição mede a seleção com a lista já disponível. As latências e os custos externos são os da medição de 28 de novembro.
+
+```sh
+node benchmarks/names/report.mjs benchmarks/names/2026-11-28.json.gz --replay-local
+```
+
 ## Nova medição do resolvedor local
 
 Em uma nova captura dos 66 cenários originais, as versões 0.5.44 e 0.5.45 recuperaram o nome esperado nas 36 buscas com identidade definida e candidatos vindos do catálogo. Na captura inicial foram 31 de 36. As versões novas também oferecem várias opções para “dexa”. Esses exemplos já eram conhecidos durante o desenvolvimento.

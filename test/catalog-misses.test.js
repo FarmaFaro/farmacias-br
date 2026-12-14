@@ -86,3 +86,14 @@ test('a registered comparison beside a listed brand identifies the brand as foun
   assert.match(reply.registeredComparisonGuidance,/Drogaria São Paulo · Marca · marca encontrada/);
   assert.doesNotMatch(reply.registeredComparisonGuidance,/caixa da marca não encontrada/);
 });
+
+test('a bottle-volume discrepancy stays with its retailer and reaches the first text block',async()=>{
+  const issue={status:'conflicting_bottle_volume',name:'Exemplo gotas 15 mL',labelMl:[15],quantityMl:[1.5]};
+  const {reply,result} = await check({retailers:['paguemenos','drogariasaopaulo']},id=>
+    id==='paguemenos' ? {status:'choose_products',tables:[{query,status:'incomplete_presentation',
+      presentationIssues:[issue],choices:[]}]} : miss(id));
+  assert.equal(result.results[0].catalogMisses,undefined);
+  assert.match(reply.content[0].text,/Pague Menos — Exemplo gotas 15 mL.*título indica 15 mL.*ficha informa 1,5 mL/);
+  assert.doesNotMatch(reply.structuredContent.catalogMissGuidance,/Pague Menos/);
+  assert.equal(result.coverage.canExpand,false);
+});

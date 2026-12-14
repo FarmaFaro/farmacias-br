@@ -12,8 +12,8 @@ function executable(root, name) {
   const pkg = JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
   return resolve(root,pkg.bin[name]);
 }
-function invoke(bin, args, expected = 0) {
-  const result = spawnSync(process.execPath,[bin,...args],{encoding:'utf8',timeout:15000});
+function invoke(bin, args, expected = 0, nodeOptions = []) {
+  const result = spawnSync(process.execPath,[...nodeOptions,bin,...args],{encoding:'utf8',timeout:15000});
   assert.equal(result.status,expected,[bin,...args,result.stderr].join(' '));
   return expected === 0 ? result.stdout : (result.stderr || result.stdout);
 }
@@ -56,3 +56,26 @@ for (const retailer of partners) {
     }
   });
 }
+
+test('the shopper can reject a suggested name across the selected catalogs in the CLI', () => {
+  const cli = fileURLToPath(new URL('../bin/farmacias.js', import.meta.url));
+  const providers = new URL('../src/providers.js', import.meta.url).href;
+  const fixture = `
+    import {providers} from ${JSON.stringify(providers)};
+    globalThis.fetch = () => { throw Error('Unexpected network request'); };
+    providers.paguemenos.suggest = async () => ['loratadina 10 mg', 'desloratadina'];
+    providers.drogariasaopaulo.suggest = async () => ['loratadina xarope'];
+    delete providers.paguemenos.alternatives;
+    delete providers.drogariasaopaulo.alternatives;
+  `;
+  const preload = 'data:text/javascript,' + encodeURIComponent(fixture);
+  const run = (...flags) => JSON.parse(invoke(cli, ['suggest', 'loratadnia',
+    '--retailers', 'paguemenos,drogariasaopaulo', ...flags], 0, ['--import',preload]));
+  const declined = run('--declined-term', 'loratadina 10 mg');
+  assert.deepEqual(declined.suggestions, ['desloratadina']);
+  assert.deepEqual(declined.results.map(row => [row.retailerId, row.status]),
+    [['paguemenos', 'suggestions'], ['drogariasaopaulo', 'no_suggestions']]);
+  const full = run('--list-all', '--limit', '2');
+  assert.deepEqual(full.suggestions, ['loratadina 10 mg', 'desloratadina']);
+  assert.equal(full.nameChoice, undefined);
+});

@@ -43,8 +43,21 @@ test('a partial or inconsistent window cannot yield a definitive stocked count',
 test('a zero-only chain that checked a wider area contributes zero matches but no in-radius branch count',()=>{
   const first=window('drogasil',[branch(1,undefined)],1);
   const other={retailerId:'paguemenos',coverage:{checkedStores:7,allZero:true,radiusKm:40}};
-  const result=expandedBranches([first,other]);
+  const result=expandedBranches([first,{retailerId:other.retailerId,purchase:{coverage:other.coverage}}]);
   assert.equal(result.totalStockedStores,1);
   assert.equal(result.checkedStores,null);
   assert.equal(result.stores[0].publishedAddress,undefined);
+});
+
+test('initial local guidance reports the observed reach and offers a wider search only when every selected retailer qualifies',()=>{
+  const zero={allZero:true,stockUnknown:false,checkedStores:3,radiusKm:2.5,canExpand:true};
+  const pm={retailerId:'paguemenos',status:'matches',purchase:{coverage:zero}};
+  for (const unknown of [true,false]) {
+    const ds={retailerId:'drogasil',status:unknown?'stock_unknown':'no_stock',coverage:unknown?undefined:zero};
+    const value={results:[pm,ds],retailers:['paguemenos','drogasil'],coverage:{canExpand:!unknown}};
+    const {structuredContent,content}=shoppingReply(toolReply('compare',{},value));
+    assert.match(structuredContent.retailerGuidance,/Pague Menos informou saldo físico zero em 3 filiais.*2,5 km/);
+    assert.equal(content[0].text.includes('ampliar a busca'),!unknown);
+    if(unknown) assert.match(content[0].text,/Drogasil ficou sem confirmação/);
+  }
 });

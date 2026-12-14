@@ -77,6 +77,34 @@ for (let mask = 1; mask < 8; mask++) {
     assert.deepEqual(next,{...args,items:[args.items[0], {...args.items[1],query:'prednisolona 20 mg'}]});
     assert.deepEqual(purchaseSchema.parse(next), next);
   });
+  test('a declined basket name resumes only the selected line: ' + retailers.join(', '), async () => {
+    const args = {...scope, origin:{latitude:0,longitude:0}, store:'nearest', items:[
+      {query:'Marca A 750 mg', includeGenerics:false}, {query:'amoxic', quantity:2, includeGenerics:true},
+    ]};
+    const first = await planSelectedBaskets(args, {plan:assert.fail, resolve:assert.fail,
+      clarify:async term => term === 'amoxic' ? ['amoxicilina'] : []});
+    const no = JSON.parse(JSON.stringify(first.confirmation.onNo));
+    const asked = [];
+    const sources = Object.fromEntries(ids.map(id => [id, {alternatives:async (...params) => {
+      asked.push(id);
+      assert.deepEqual(params,['amoxic','amoxicilina',50]);
+      return ['amoxicilina 500 mg','Amoxil','Amoxil'];
+    }}]));
+    const other = toolReply('suggest',no,await suggestTerms(no,sources));
+    assert.deepEqual(asked,retailers);
+    assert.equal(other.structuredContent.interaction,'awaiting_alternative_name');
+    const [choice] = other.structuredContent.alternatives;
+    const expected = {...args,items:[args.items[0],{...args.items[1],query:'Amoxil'}]};
+    assert.deepEqual(other.structuredContent.suggestions,['Amoxil']);
+    assert.deepEqual(choice,{term:'Amoxil',tool:'plan_purchase',onSelect:expected});
+    assert.deepEqual(purchaseSchema.parse(choice.onSelect),expected);
+    assert.ok(other.content.some(block=>block.text?.includes('plan_purchase')));
+    assert.equal(schemas.suggest.safeParse({...no,query:'Outra consulta'}).success,false);
+    assert.equal(schemas.suggest.safeParse({...no,declinedTerm:undefined}).success,false);
+    assert.equal(schemas.suggest.safeParse({...no,resumePurchase:{...no.resumePurchase,index:0}}).success,false);
+    assert.equal(schemas.suggest.safeParse({...no,retailer:undefined,retailers:
+      retailers.length === 1 ? ids : [...retailers].reverse()}).success,false);
+  });
 }
 
 test('a title can supply a missing ingredient while a conflicting catalog field vetoes it', async () => {
@@ -136,4 +164,26 @@ test('when a fact lookup is declined, choosing another name resumes only that fa
     assert.equal(schemas.suggest.safeParse({...no,declinedTerm:undefined}).success,false);
     assert.equal(schemas.suggest.safeParse({...no,resumeInfo:{...no.resumeInfo,index:20}}).success,false);
   }
+});
+
+test('different forms under one barcode remain separate catalog listings before any price or stock query', async () => {
+  const ids = ['paguemenos','drogariasaopaulo'];
+  const gtin = '7899547543766';
+  const titles = ['Produto 30 mg 60 cápsulas de liberação prolongada','Produto 30 mg 60 comprimidos'];
+  const sources = Object.fromEntries(ids.map((id,i) => [id,{
+    search:async () => [{sku:String(i+1),gtin,name:titles[i],productUrl:'https://example.org/'+id}],
+  }]));
+  const search = async retailers => searchCatalog({retailers,query:'Produto'}, sources, async () => []);
+  for (const order of [ids, [...ids].reverse()]) {
+    const result = await search(order);
+    assert.deepEqual(result.results.map(group => group.products.length), [1,1]);
+    assert.deepEqual(result.presentationConflicts[0].listings.map(row => row.retailerId),order);
+    const message = toolReply('search', {query:'Produto'}, result).content[0].text;
+    assert.ok(titles.every(title => message.includes(title)));
+    assert.match(message,/equivalência.*a confirmar/);
+    assert.ok(!message.includes(gtin));
+  }
+  assert.equal((await search([ids[0]])).presentationConflicts, undefined);
+  titles[1] = titles[0];
+  assert.equal((await search(ids)).presentationConflicts, undefined);
 });

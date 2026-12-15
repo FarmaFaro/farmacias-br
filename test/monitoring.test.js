@@ -32,7 +32,7 @@ test('events carry the configured environment, production by default', async () 
     const metric = payloads.flatMap(p => p.items ?? [])[0];
     assert.equal(metric.attributes.environment.value, expected);
   }
-  assert.throws(() => createMonitoring(dsn, {environment:'Staging Env'}));
+  assert.throws(() => createMonitoring(dsn, {environment:'development'}), /production or staging/);
 });
 
 test('records the failed basket line, ordinary zero stock, and the successful denominator without personal data', async () => {

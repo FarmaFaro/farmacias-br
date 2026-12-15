@@ -70,13 +70,14 @@ Staging (`farmafaro-mcp-staging.service`) listens on `127.0.0.1:8792` with its o
 
 Staging is public at `https://mcp-staging.farmafaro.com/mcp` only in `--hosted` mode. It signs in through the separate WorkOS Staging environment of the FarmaFaro project, whose default resource indicator is that address and whose sign-up is off, so only its existing users can sign in. Its tokens are never valid for production, and production's are never valid for staging. The Cloudflare tunnel routes the staging hostname to port 8792; never route it while staging runs with `--http`. Staging's `staging.env`:
 
+`FARMAFARO_ENVIRONMENT` names the deployment: `production` (the default when unset) or `staging`; any other value stops the server at startup. Everything that differs between the two derives from it in `src/environment.js`: the address sign-in tokens must name (`https://mcp.farmafaro.com/mcp` or `https://mcp-staging.farmafaro.com/mcp`), the Sentry `environment` of every event, and whether the simulated distance provider is allowed. Staging's `staging.env`:
+
 | Setting | Staging value | Meaning |
 | --- | --- | --- |
+| `FARMAFARO_ENVIRONMENT` | `staging` | The deployment, as above. |
 | `FARMAFARO_STAGING_MODE` | `--hosted` | WorkOS sign-in. |
 | `FARMAFARO_AUTHKIT_ISSUER` | the Staging AuthKit origin | Issuer of the staging tokens. |
-| `FARMAFARO_RESOURCE_URL` | `https://mcp-staging.farmafaro.com/mcp` | The address tokens must name. Production omits it and uses `https://mcp.farmafaro.com/mcp`. |
-| `FARMAFARO_ENVIRONMENT` | `staging` | Sentry `environment` of every event. Production omits it and reports `production`. |
-| `DISTANCE_PROVIDERS` | `simulated` | Car distances derived from the straight line, with no vendor call and no budget, so staging runs never spend or exhaust Google's limits. Refused when the environment is production. The CEP is still geocoded by Google with the staging key, cached for 30 days. |
+| `DISTANCE_PROVIDERS` | `simulated` | Car distances derived from the straight line, with no vendor call and no budget, so staging runs never spend or exhaust Google's limits. Refused in production. The CEP is still geocoded by Google with the staging key, cached for 30 days. |
 
 `FARMACIAS_SENTRY_DSN` for staging goes in the root-owned `hosted-staging.env`, the same DSN as production; the environment tag keeps the events apart.
 

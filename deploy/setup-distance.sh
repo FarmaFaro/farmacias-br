@@ -43,7 +43,7 @@ if [[ ! -e /etc/farmafaro-distance/staging.env ]]; then
   # route limits. Google still geocodes CEPs with these limits.
   printf '%s\n' 'FARMAFARO_ENVIRONMENT=staging' 'DISTANCE_PROVIDERS=simulated' \
     'DISTANCE_GOOGLE_GEOCODE_PER_DAY=10' 'DISTANCE_GOOGLE_GEOCODE_PER_MONTH=100' \
-    '# --http (no sign-in, loopback) or --hosted (WorkOS sign-in at FARMAFARO_RESOURCE_URL, needs FARMAFARO_AUTHKIT_ISSUER)' \
+    '# --http (no sign-in, loopback) or --hosted (WorkOS sign-in at mcp-staging.farmafaro.com, needs FARMAFARO_AUTHKIT_ISSUER)' \
     'FARMAFARO_STAGING_MODE=--http' \
     > /etc/farmafaro-distance/staging.env
 fi

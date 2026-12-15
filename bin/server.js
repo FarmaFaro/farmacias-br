@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { parseArgs } from 'node:util';
+import { deploymentEnvironment } from '../src/environment.js';
 import { createMonitoring } from '../src/monitoring.js';
 import { createServer, localApp } from '../src/server.js';
 
+// Rejects an unknown FARMAFARO_ENVIRONMENT before anything starts.
+deploymentEnvironment();
 const { values } = parseArgs({ options: { http: { type: 'boolean' }, port: { type: 'string' }, hosted: { type: 'boolean' } } });
 const monitor = createMonitoring(process.env.FARMACIAS_SENTRY_DSN);
 if (monitor) {
@@ -18,7 +21,7 @@ if (values.http || values.hosted) {
   const queue = values.hosted && process.env.FARMAFARO_PANVEL_DB
     ? new (await import('../src/panvel-queue.js')).PanvelQueue(process.env.FARMAFARO_PANVEL_DB) : null;
   const app = values.hosted
-    ? (await import('../src/hosted.js')).hostedApp({queue,issuer:process.env.FARMAFARO_AUTHKIT_ISSUER, legacySnapshotSubject:process.env.FARMAFARO_LEGACY_SNAPSHOT_SUB ?? process.env.FARMAFARO_OWNER_SUB, monitor, resourceUrl:process.env.FARMAFARO_RESOURCE_URL || undefined})
+    ? (await import('../src/hosted.js')).hostedApp({queue,issuer:process.env.FARMAFARO_AUTHKIT_ISSUER, legacySnapshotSubject:process.env.FARMAFARO_LEGACY_SNAPSHOT_SUB ?? process.env.FARMAFARO_OWNER_SUB, monitor})
     : localApp(monitor);
   app.listen(port, '127.0.0.1', err => {
     if (err) throw err;

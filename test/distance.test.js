@@ -10,7 +10,8 @@ import {CircuitBreaker, createDistanceChain} from '../src/distance/chain.js';
 import {MemoryStore, windowKeys} from '../src/distance/store.js';
 import {createDistanceLayer, unavailableNotice} from '../src/distance/layer.js';
 import {describeDistance} from '../src/distance/text.js';
-import {applyDistances} from '../src/distance/index.js';
+import {applyDistances, buildDistanceService} from '../src/distance/index.js';
+import {simulatedRoutes} from '../src/distance/simulated.js';
 import {itineraryText} from '../src/basket-display.js';
 
 // Public places in central Recife. No shopper locations in fixtures.
@@ -432,4 +433,35 @@ test('the planning pass ranks by driving distance and the final pass reuses the 
   assert.equal(final.results[1].stores.find(s => s.branchId === '2').rankKm, undefined);
   assert.equal(final.distanceInfo.basisDelivered, 'driving');
   assert.equal(store.usage('google', 'routes_matrix_essentials').day, 3);
+});
+
+test('simulated routes answer without a vendor or budget, only outside production', async () => {
+  const production = distanceConfig({DISTANCE_PROVIDERS: 'simulated'});
+  assert.equal(production.enabled, false);
+  assert.deepEqual(production.unknownProviders, ['simulated']);
+  const staging = distanceConfig({DISTANCE_PROVIDERS: 'simulated', FARMAFARO_ENVIRONMENT: 'staging'});
+  assert.deepEqual(staging.providers, ['simulated']);
+  const chain = createDistanceChain({providers: [simulatedRoutes()], store: null, budgets: staging.budgets});
+  const answer = await chain.driving(marcoZero, [{id: 'a', point: marcoZero, straightLineKm: 2}]);
+  assert.equal(answer.provider, 'simulated');
+  assert.deepEqual(answer.elements.map(e => [e.status, e.drivingKm, Math.round(e.drivingMin)]), [['ok', 3, 7]]);
+  assert.equal(answer.attempts[0].units, 0);
+});
+
+test('staging geocodes a CEP with Google and simulates the routes', async () => {
+  let geocodes = 0;
+  const fetch = async url => {
+    assert.match(String(url), /maps\.googleapis\.com\/maps\/api\/geocode/, 'only geocoding reaches Google');
+    geocodes++;
+    return new Response(JSON.stringify({status: 'OK', results: [{geometry: {location: marcoZero}, types: ['postal_code']}]}));
+  };
+  const service = await buildDistanceService({env: {DISTANCE_PROVIDERS: 'simulated', FARMAFARO_ENVIRONMENT: 'staging',
+    GOOGLE_MAPS_API_KEY: 'k'}, store: new MemoryStore(), fetch, directory: async () => new Map([['1964', condeBoaVista]])});
+  const output = await service.layer.apply('plan', {origin: {zipcode: '50030-230'}}, planResult());
+  assert.equal(geocodes, 1);
+  assert.equal(output.distanceInfo.provider, 'simulated');
+  assert.equal(output.distanceInfo.geocodedBy, 'google');
+  const stop = output.results[0].tables[0].rows[0].store;
+  assert.equal(stop.distance.basis, 'driving');
+  assert.equal(stop.distance.provider, 'simulated');
 });

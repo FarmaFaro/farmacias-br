@@ -59,6 +59,27 @@ test('hosted discovery advertises its exact protected resource and validates hos
   assert.throws(() => hostedApp({issuer:'http://example.org'}));
 });
 
+test('another environment serves its own address and refuses tokens for production', async t => {
+  const staging = 'https://mcp-staging.farmafaro.com/mcp';
+  const send = await client(t, {resourceUrl:staging});
+  const host = {host:'mcp-staging.farmafaro.com'};
+  assert.deepEqual(await (await send({path:'/.well-known/oauth-protected-resource/mcp', headers:host})).json(),
+    {resource:staging, authorization_servers:[issuer], bearer_methods_supported:['header']});
+  const challenge = await send({headers:host});
+  assert.equal(challenge.status, 401);
+  assert.match(challenge.headers.get('www-authenticate'),
+    /resource_metadata="https:\/\/mcp-staging\.farmafaro\.com\/\.well-known\/oauth-protected-resource\/mcp"/);
+  assert.equal((await send({headers:{host:resource.hostname}})).status, 403, 'the production hostname is refused');
+  assert.equal((await send({headers:{...host, origin:resource.origin}})).status, 403, 'the production origin is refused');
+  assert.equal((await send({headers:host, token:await sign({sub:owner})})).status, 401, 'a token for production is refused');
+  const listed = await send({headers:host, token:await sign({sub:owner, aud:staging}), rpc:{method:'tools/list', params:{}}});
+  assert.ok((await result(listed)).result.tools.length > 0);
+  for (const bad of ['http://mcp-staging.farmafaro.com/mcp', 'https://mcp-staging.farmafaro.com/other',
+    'https://mcp-staging.farmafaro.com/mcp?x=1', 'not a url']) {
+    assert.throws(() => hostedApp({issuer, keys:publicKey, resourceUrl:bad}));
+  }
+});
+
 test('only unexpired, signed user access tokens for this MCP are accepted', async t => {
   const send = await client(t);
   for (const claims of [{aud:resource.origin}, {iss:'https://elsewhere.example'}, {exp:1}, {exp:undefined},

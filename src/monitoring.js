@@ -173,8 +173,10 @@ export function observations(operation, args, result) {
   return rows;
 }
 
-export function createMonitoring(dsn, { send = fetch, warn = message => console.error(message), intervalMs = 60000, journal = line => console.error(line) } = {}) {
+export function createMonitoring(dsn, { send = fetch, warn = message => console.error(message), intervalMs = 60000, journal = line => console.error(line),
+  environment = process.env.FARMAFARO_ENVIRONMENT || 'production' } = {}) {
   if (!dsn) return null;
+  if (!/^[a-z][a-z0-9_-]{0,63}$/.test(environment)) throw new Error('FARMAFARO_ENVIRONMENT must be a lowercase name such as staging');
   const parsed = makeDsn(dsn);
   if (!parsed || parsed.protocol !== 'https' || parsed.pass) throw new Error('Expected an HTTPS Sentry public client DSN');
   const url = getEnvelopeEndpointWithUrlEncodedAuth(parsed);
@@ -203,7 +205,7 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
     const fingerprint = ['farmacias-br', operation, retailer, outcome, shape];
     if (traffic === 'release_check') fingerprint.push(traffic);
     submit([{ event_id: id }, [[{ type: 'event' }, {
-      event_id: id, timestamp: Date.now()/1000, platform: 'node', release, environment: 'production',
+      event_id: id, timestamp: Date.now()/1000, platform: 'node', release, environment,
       level: ['service_exit','upstream_failure','timeout','handler_exception','canary_mismatch'].includes(outcome) ? 'error' : 'warning',
       message: 'FarmaFaro · ' + operation + ' · ' + outcome,
       fingerprint,
@@ -214,7 +216,7 @@ export function createMonitoring(dsn, { send = fetch, warn = message => console.
     const items = [];
     for (const [key, value] of totals) {
       const [operation, retailer, shape, outcome, traffic] = JSON.parse(key);
-      const attributes = Object.fromEntries(Object.entries({ operation, retailer, shape, outcome, traffic, release, environment: 'production' })
+      const attributes = Object.fromEntries(Object.entries({ operation, retailer, shape, outcome, traffic, release, environment })
         .map(([k,v]) => [k, { type: 'string', value: v }]));
       items.push({ name: 'farmacias.lookup.outcomes', type: 'counter', value,
         timestamp: Date.now()/1000, trace_id: uuid(), attributes });

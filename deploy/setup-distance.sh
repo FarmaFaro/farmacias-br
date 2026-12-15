@@ -39,11 +39,12 @@ if [[ ! -e /etc/farmafaro-distance/production.env ]]; then
     > /etc/farmafaro-distance/production.env
 fi
 if [[ ! -e /etc/farmafaro-distance/staging.env ]]; then
-  # Staging and production share one Google billing account. These limits plus
-  # production's defaults stay below the free monthly amounts.
-  printf '%s\n' 'DISTANCE_PROVIDERS=google' 'DISTANCE_GOOGLE_MATRIX_PER_DAY=40' 'DISTANCE_GOOGLE_MATRIX_PER_MONTH=400' \
+  # Staging simulates route distances, so it never spends or exhausts Google's
+  # route limits. Google still geocodes CEPs with these limits.
+  printf '%s\n' 'FARMAFARO_ENVIRONMENT=staging' 'DISTANCE_PROVIDERS=simulated' \
     'DISTANCE_GOOGLE_GEOCODE_PER_DAY=10' 'DISTANCE_GOOGLE_GEOCODE_PER_MONTH=100' \
-    '# --http (no sign-in, loopback) or --hosted (WorkOS sign-in, needs FARMAFARO_AUTHKIT_ISSUER)' 'FARMAFARO_STAGING_MODE=--http' \
+    '# --http (no sign-in, loopback) or --hosted (WorkOS sign-in at FARMAFARO_RESOURCE_URL, needs FARMAFARO_AUTHKIT_ISSUER)' \
+    'FARMAFARO_STAGING_MODE=--http' \
     > /etc/farmafaro-distance/staging.env
 fi
 chown root:farmafaro-deploy /etc/farmafaro-distance/production.env /etc/farmafaro-distance/staging.env

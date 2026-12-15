@@ -1,5 +1,5 @@
 [Unit]
-Description=FarmaFaro MCP staging (loopback only, no sign-in)
+Description=FarmaFaro MCP staging (mcp-staging.farmafaro.com when --hosted)
 After=network-online.target
 Wants=network-online.target
 

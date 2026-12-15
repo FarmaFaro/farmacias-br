@@ -4,6 +4,7 @@ import {distanceConfig} from './config.js';
 import {toLatLng} from './geo.js';
 import {googleGeocoder, googleRoutes} from './google.js';
 import {createDistanceLayer} from './layer.js';
+import {simulatedRoutes} from './simulated.js';
 import {openSqliteStore} from './store.js';
 
 export {distanceBases, unavailableNotice} from './layer.js';
@@ -57,9 +58,11 @@ export async function buildDistanceService({env = process.env, store, fetch = gl
       log({event: 'farmafaro.distance_config', budgetStore: 'unavailable', reason: error?.code ?? error?.name});
     }
   }
-  const byId = {google: () => googleRoutes({apiKey: config.google.apiKey, fetch})};
+  const byId = {google: () => googleRoutes({apiKey: config.google.apiKey, fetch}), simulated: () => simulatedRoutes()};
   const providers = config.providers.map(id => byId[id]());
-  const geocoders = config.providers.includes('google') ? [googleGeocoder({apiKey: config.google.apiKey, fetch})] : [];
+  // A CEP needs a real point even when routes are simulated, so Google
+  // geocodes whenever it is a provider or its key is set.
+  const geocoders = config.providers.includes('google') || config.google.apiKey ? [googleGeocoder({apiKey: config.google.apiKey, fetch})] : [];
   const chain = createDistanceChain({providers, store, budgets: config.budgets, timeoutMs: config.timeoutMs, alert});
   const layer = createDistanceLayer({config, chain, geocoders, store, directory: directory ?? drogasilDirectory(), log, alert});
   return {config, store, layer};

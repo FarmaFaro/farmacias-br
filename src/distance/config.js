@@ -3,7 +3,12 @@ import {join} from 'node:path';
 
 // Driving providers FarmaFaro knows how to call, in no particular order.
 // DISTANCE_PROVIDERS sets the order. Straight line is always the last resort.
-export const knownProviders = ['google'];
+// "simulated" answers without a vendor and is refused in production.
+export const knownProviders = ['google', 'simulated'];
+
+export function environmentName(env = process.env) {
+  return env.FARMAFARO_ENVIRONMENT || 'production';
+}
 
 // Chains whose branches get a shared-origin distance. The others keep the
 // distance their own source reports, labelled as straight line.
@@ -21,11 +26,12 @@ function count(env, name, fallback, {min = 0, max = Number.MAX_SAFE_INTEGER} = {
 // requests per billing account and month.
 export function distanceConfig(env = process.env) {
   const names = String(env.DISTANCE_PROVIDERS ?? '').split(',').map(name => name.trim().toLowerCase()).filter(Boolean);
-  const providers = [...new Set(names.filter(name => knownProviders.includes(name)))];
+  const allowed = name => knownProviders.includes(name) && !(name === 'simulated' && environmentName(env) === 'production');
+  const providers = [...new Set(names.filter(allowed))];
   return {
     enabled: providers.length > 0,
     providers,
-    unknownProviders: names.filter(name => !knownProviders.includes(name)),
+    unknownProviders: names.filter(name => !allowed(name)),
     google: {apiKey: env.GOOGLE_MAPS_API_KEY || null},
     dbPath: env.DISTANCE_DB || join(homedir(), '.local', 'share', 'farmafaro', 'distance.sqlite3'),
     shortlist: count(env, 'DISTANCE_SHORTLIST', 5, {min: 1, max: 10}),

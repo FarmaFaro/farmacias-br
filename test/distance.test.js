@@ -289,6 +289,7 @@ test('plan results get driving distances from one geocoded origin, labelled per 
   assert.equal(info.origin, 'geocoded');
   assert.equal('roundTripBasis' in info, false);
   assert.doesNotMatch(info.guidance, /ida e volta/);
+  assert.doesNotMatch(info.guidance, /simulad|ambiente de testes/, 'real providers get no staging note');
   assert.equal(info.notice, undefined);
   assert.match(info.guidance, /de carro/);
   assert.equal(store.usage('google', 'routes_matrix_essentials').day, 4, 'a branch listed under two ids is routed once');
@@ -465,4 +466,6 @@ test('staging geocodes a CEP with Google and simulates the routes', async () => 
   const stop = output.results[0].tables[0].rows[0].store;
   assert.equal(stop.distance.basis, 'driving');
   assert.equal(stop.distance.provider, 'simulated');
+  assert.match(output.distanceInfo.guidance, /^Este é o ambiente de testes do FarmaFaro: as distâncias de carro desta resposta são simuladas/);
+  assert.match(output.distanceInfo.guidance, /não busque distâncias em outras fontes/);
 });

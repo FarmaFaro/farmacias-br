@@ -66,6 +66,20 @@ export async function buildDistanceService({env = process.env, store, fetch = gl
 }
 
 let service;
+// Before the planner chooses stops: rank branches by driving distance (rankKm).
+// The final applyDistances call for the same args reuses these results.
+export async function planningDistances(args, results) {
+  try {
+    service ??= buildDistanceService();
+    const built = await service;
+    if (!built) return results;
+    return (await built.layer.apply('plan', args, {results}, {planning: true}))?.results ?? results;
+  } catch (error) {
+    log({event: 'farmafaro.distance', operation: 'plan', outcome: 'planning_failed', reason: error?.name});
+    return results;
+  }
+}
+
 export async function applyDistances(operation, args, result) {
   try {
     service ??= buildDistanceService();

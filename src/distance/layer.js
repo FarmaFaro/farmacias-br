@@ -148,62 +148,104 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
     }
   }
 
-  return {
-    async apply(operation, args, result) {
-      if (!config.enabled || !result || typeof result !== 'object') return result;
-      const requested = requestedOrigin(args);
-      if (!requested) return result;
-      const basisRequested = distanceBases.includes(args.distanceBasis) ? args.distanceBasis : 'auto';
-      const data = structuredClone(result);
-      const fallbackRetailer = args.retailer ?? (operation === 'find_nearby_stock' ? 'drogasil' : undefined);
-      const {places, lists} = collectPlaces(data, fallbackRetailer);
-      if (!places.length) return result;
-      const started = Date.now();
-      const attempts = [];
-      const origin = await originPoint(requested, attempts);
-      if (origin) {
-        await locate(places, attempts);
-        for (const place of places) {
-          place.straightLineKm = place.point ? haversineKm(origin.point, place.point) : null;
-          place.pointKey = pointKey(place);
-        }
-      }
-      let provider = null, elements = new Map();
-      const wanted = origin && basisRequested !== 'straight_line' ? shortlist(places, config.shortlist, config.maxDestinations) : [];
-      if (wanted.length) {
-        const answer = await chain.driving(origin.point, wanted.map(place => ({id: place.pointKey, point: place.point, straightLineKm: place.straightLineKm})));
-        attempts.push(...answer.attempts);
-        if (answer.provider) {
-          provider = answer.provider;
-          for (const element of answer.elements) if (element.status === 'ok') elements.set(element.destinationId, element);
-        }
-      }
-      let drivingPlaces = 0, straightPlaces = 0;
+  // A shopping request is measured twice: before the planner chooses stops,
+  // so it can rank them by driving distance, and when the answer is labelled.
+  // Both passes share one context per request, so each branch is sent to the
+  // driving provider at most once.
+  const contexts = new WeakMap();
+
+  async function measure(operation, args, data) {
+    const requested = requestedOrigin(args);
+    if (!requested) return null;
+    const fallbackRetailer = args.retailer ?? (operation === 'find_nearby_stock' ? 'drogasil' : undefined);
+    const {places, lists} = collectPlaces(data, fallbackRetailer);
+    if (!places.length) return null;
+    let context = contexts.get(args);
+    if (!context) {
+      context = {attempts: [], known: new Map(), sent: new Set(), origin: undefined, provider: null, started: Date.now()};
+      contexts.set(args, context);
+    }
+    if (context.origin === undefined) context.origin = await originPoint(requested, context.attempts);
+    const {origin} = context;
+    if (origin) {
+      await locate(places, context.attempts);
       for (const place of places) {
-        const driving = place.pointKey ? elements.get(place.pointKey) : undefined;
-        const straight = place.straightLineKm ?? place.reportedKm;
-        const distance = driving ? {
-          basis: 'driving', provider, straightLineKm: round(straight), drivingKm: round(driving.drivingKm),
-          drivingMin: round(driving.drivingMin, 1), trafficApplied: false, ...(driving.fallback && {computedDifferently: true}),
-        } : {
-          basis: 'straight_line', provider: place.straightLineKm != null ? 'straight_line' : 'retailer',
-          straightLineKm: round(straight), trafficApplied: false,
-          ...(place.straightLineKm == null && {origin: 'retailer_supplied'}),
-        };
-        driving ? drivingPlaces++ : straightPlaces++;
-        for (const node of place.nodes) {
-          node.distance = distance;
+        place.straightLineKm = place.point ? haversineKm(origin.point, place.point) : null;
+        place.pointKey = pointKey(place);
+      }
+    }
+    const basisRequested = distanceBases.includes(args.distanceBasis) ? args.distanceBasis : 'auto';
+    if (origin && basisRequested !== 'straight_line') {
+      const wanted = shortlist(places, config.shortlist, config.maxDestinations).filter(place => !context.sent.has(place.pointKey));
+      if (wanted.length) {
+        for (const place of wanted) context.sent.add(place.pointKey);
+        const answer = await chain.driving(origin.point, wanted.map(place => ({id: place.pointKey, point: place.point, straightLineKm: place.straightLineKm})));
+        context.attempts.push(...answer.attempts);
+        if (answer.provider) {
+          context.provider ??= answer.provider;
+          for (const element of answer.elements) if (element.status === 'ok') context.known.set(element.destinationId, element);
+        }
+      }
+    }
+    return {places, lists, basisRequested, context};
+  }
+
+  function annotate(places, context, planning) {
+    // Branches outside the routed shortlist rank after the farthest routed
+    // branch of their chain, in straight-line order.
+    const farthest = new Map();
+    for (const place of places) {
+      const driving = place.pointKey && context.known.get(place.pointKey);
+      if (driving) farthest.set(place.retailerId, Math.max(farthest.get(place.retailerId) ?? 0, driving.drivingKm));
+    }
+    let drivingPlaces = 0, straightPlaces = 0;
+    for (const place of places) {
+      const driving = place.pointKey ? context.known.get(place.pointKey) : undefined;
+      const straight = place.straightLineKm ?? place.reportedKm;
+      const distance = driving ? {
+        basis: 'driving', provider: context.provider, straightLineKm: round(straight), drivingKm: round(driving.drivingKm),
+        drivingMin: round(driving.drivingMin, 1), trafficApplied: false, ...(driving.fallback && {computedDifferently: true}),
+      } : {
+        basis: 'straight_line', provider: place.straightLineKm != null ? 'straight_line' : 'retailer',
+        straightLineKm: round(straight), trafficApplied: false,
+        ...(place.straightLineKm == null && {origin: 'retailer_supplied'}),
+      };
+      driving ? drivingPlaces++ : straightPlaces++;
+      const rankKm = driving ? driving.drivingKm : place.straightLineKm == null ? null :
+        farthest.has(place.retailerId) ? farthest.get(place.retailerId) + place.straightLineKm : place.straightLineKm;
+      for (const node of place.nodes) {
+        node.distance = distance;
+        if (planning) {
+          // The planner ranks by rankKm and still measures round trips with distanceKm, the straight line.
+          if (rankKm != null) node.rankKm = round(rankKm);
+        } else {
+          delete node.rankKm;
           node.distanceKm = driving ? round(driving.drivingKm) : (place.straightLineKm != null ? round(place.straightLineKm) : node.distanceKm);
         }
       }
+    }
+    return {drivingPlaces, straightPlaces};
+  }
+
+  return {
+    // planning: annotate rankKm for the planner and leave the labels for the final pass.
+    async apply(operation, args, result, {planning = false} = {}) {
+      if (!config.enabled || !result || typeof result !== 'object') return result;
+      const data = structuredClone(result);
+      const measured = await measure(operation, args, data);
+      if (!measured) return result;
+      const {places, lists, basisRequested, context} = measured;
+      const {drivingPlaces, straightPlaces} = annotate(places, context, planning);
+      if (planning) return data;
       // Nearest-first lists: shortlisted branches by driving distance, the rest after them by straight line.
       for (const list of lists) {
         const rank = node => node.distance?.basis === 'driving' ? [0, node.distance.drivingKm] : [1, node.distance?.straightLineKm ?? Infinity];
         list.sort((a, b) => { const [x, y] = [rank(a), rank(b)]; return x[0] - y[0] || x[1] - y[1]; });
       }
+      const {origin, attempts} = context;
       const basisDelivered = drivingPlaces ? 'driving' : 'straight_line';
       const info = {
-        basisRequested, basisDelivered, provider: provider ?? 'straight_line',
+        basisRequested, basisDelivered, provider: drivingPlaces ? context.provider : 'straight_line',
         origin: origin ? origin.source : 'retailer_supplied',
         ...(origin?.geocodedBy && {geocodedBy: origin.geocodedBy}),
         shortlistPerRetailer: config.shortlist, drivingPlaces, straightLinePlaces: straightPlaces,
@@ -213,7 +255,8 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
       };
       log({event: 'farmafaro.distance', operation, basisRequested, basisDelivered, provider: info.provider, origin: info.origin,
         places: places.length, drivingPlaces, attempts: attempts.map(({provider, step, outcome, detail, units, ms}) => ({provider, step, outcome, detail, units, ms})),
-        ms: Date.now() - started});
+        ms: Date.now() - context.started});
+      contexts.delete(args);
       return {...data, distanceInfo: info};
     },
   };

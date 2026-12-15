@@ -91,7 +91,10 @@ test('a partner snapshot saves all sellers per SKU, deduplicates overlapping que
   const cli = fileURLToPath(new URL('../bin/farmacias.js', import.meta.url));
   const selected = JSON.parse(execFileSync(process.execPath,
     [cli, 'read_snapshot', d.runId, '--fields', 'name, currentPrice']));
-  assert.deepEqual(selected, {...d, records:[{name:'Example', currentPrice:null}]});
+  // A foreground run also reports when it finished; the stored snapshot does not.
+  const {finishedAt, ...stored} = d;
+  assert.ok(!Number.isNaN(Date.parse(finishedAt)));
+  assert.deepEqual(selected, {...stored, records:[{name:'Example', currentPrice:null}]});
 });
 
 test('snapshot starts only the selected chains and keeps successful run identifiers after a partial failure', async () => {

@@ -7,7 +7,7 @@ import {providers} from './providers.js';
 import {basketGenericOutcomes} from './basket-generics.js';
 import {basketCoverage, expandedBranches, scopeExpansion} from './stock-coverage.js';
 import {distanceBasis} from './distance/text.js';
-import {planningDistances} from './distance/index.js';
+import {drivingRanks, planningDistances} from './distance/index.js';
 export {basketCoverage} from './stock-coverage.js';
 import {nameChoices, choiceFollowup, retailerQuestion} from './name-choices.js';
 
@@ -78,8 +78,8 @@ function localItems(items,id) {
   });
 }
 
-async function planAtRetailer(id,items,{origin,store,expandSearch,includeBranchChoices,fixedOffers},source=providers[id]) {
-  if (id==='drogasil') return planPurchase(items,{origin,store,expandSearch,includeBranchChoices,confirmBrands:true});
+async function planAtRetailer(id,items,{origin,store,expandSearch,includeBranchChoices,fixedOffers,rankStores},source=providers[id]) {
+  if (id==='drogasil') return planPurchase(items,{origin,store,expandSearch,includeBranchChoices,confirmBrands:true,rankStores});
   if (fixedOffers) return quoteChosenOffers(id,source,items,origin.zipcode ?? origin);
   const lines=items.map(({selectedSku,quantity=1,...rest})=>({...rest,sku:selectedSku,quantity}));
   const result = await quoteShoppingList(id,source,lines,origin.zipcode ?? origin,undefined,{store,expandSearch,includeBranchChoices});
@@ -136,13 +136,15 @@ async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clar
   const ids = requestedRetailers.filter(id => items.some(line => eligible(line,id)));
   const sources = new Map();
   const storeEvidence = (id, result) => sources.get(id)?.withStoreEvidence?.(result) ?? result;
+  // Drogasil chooses its branches inside planPurchase; rankStores gives it the driving rank.
+  const rankStores = drivingRanks(args);
   const plan = customPlan ?? (async (id,lines,options) => {
     if (!sources.has(id)) {
       const source = shoppingSource(retailersById[id]);
       sources.set(id, options.store && id !== 'drogasil'
         ? fixedStoreSource(id, source, options.origin.zipcode ?? options.origin, options.store) : source);
     }
-    const result = await planAtRetailer(id,lines,options,sources.get(id));
+    const result = await planAtRetailer(id,lines,id === 'drogasil' ? {...options,rankStores} : options,sources.get(id));
     return storeEvidence(id,result);
   });
   if (ids.length > 1 && items.some(line => line.selectedSku ||

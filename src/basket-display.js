@@ -10,20 +10,19 @@ export function itineraryText(result, defaultRetailer) {
   const itinerary = partial ?? result;
   if (!partial && !itinerary?.plans?.length) return null;
   const text = [partial ? 'Cesta parcial. Itens confirmados: '+partial.filledCount+' de '+partial.requestedCount+'.' :
-    'Cesta completa. As filiais aparecem na ordem de visita.'];
+    'Cesta completa. As filiais aparecem da mais próxima para a mais distante.'];
   const scope = result.searchLimited || result.lookupFailures?.length || result.stockIncomplete || result.priceIncomplete ? 'entre as combinações verificadas' : 'entre as lojas consultadas';
   for (const p of itinerary.plans) {
     const cost = Number.isFinite(p.totalBRL) ? 'subtotal estimado de ' + currency.format(p.totalBRL) : 'subtotal a confirmar';
-    const km = Number.isFinite(p.roundTripKm) ? p.roundTripKm.toLocaleString('pt-BR',{maximumFractionDigits:2}) +
-      ' km de ida e volta em linha reta' : 'distância total a confirmar';
     const title = {both:'Menos lojas e menor preço estimado',fewest_stores:'Menos lojas',lowest_price:'Menor preço estimado'}[p.objective];
-    text.push(title + ' ' + scope + '. ' + p.stopCount + (p.stopCount === 1 ? ' loja, ' : ' lojas, ') + cost + ', ' + km + '.');
+    text.push(title + ' ' + scope + '. ' + p.stopCount + (p.stopCount === 1 ? ' loja, ' : ' lojas, ') + cost + '.');
     for (const [i,stop] of p.stops.entries()) {
       const chain = retailerNames[stop.retailerId ?? defaultRetailer];
       const branch = describePickupStop(stop);
       const label = branch.toLocaleLowerCase('pt-BR').startsWith(chain.toLocaleLowerCase('pt-BR')) ?
         branch : [chain, branch].filter(Boolean).join(' — ');
-      const distance = describeDistance(stop.distance);
+      // Each stop's own distance from the origin; no round trip is computed.
+      const distance = describeDistance(stop.distance ?? {straightLineKm: stop.distanceKm});
       text.push((i+1) + '. ' + label + (distance ? ' (' + distance + ')' : ''));
       for (const pick of stop.pickups) {
         const price = Number.isFinite(pick.unitPriceBRL) ? currency.format(pick.unitPriceBRL) : 'preço a confirmar';

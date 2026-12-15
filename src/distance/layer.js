@@ -34,10 +34,11 @@ function collectPlaces(value, fallbackRetailer) {
     if (Array.isArray(node)) {
       node.forEach(child => walk(child, retailerId, path));
       // Only lists the source already ordered nearest first are re-ranked.
-      if (node.length > 1 && !/(^|\.)stops$/.test(path) &&
-          node.every(child => child && typeof child === 'object' && !Array.isArray(child) && 'distanceKm' in child)) {
+      // A plan's stops are always nearest first, so the shown order follows
+      // the shown distances.
+      if (node.length > 1 && node.every(child => child && typeof child === 'object' && !Array.isArray(child) && 'distanceKm' in child)) {
         const km = node.map(child => child.distanceKm);
-        if (km.every((value, i) => Number.isFinite(value) && (i === 0 || value >= km[i - 1]))) lists.push(node);
+        if (/(^|\.)stops$/.test(path) || km.every((value, i) => Number.isFinite(value) && (i === 0 || value >= km[i - 1]))) lists.push(node);
       }
       return;
     }
@@ -97,7 +98,6 @@ function guidanceText({basisDelivered, drivingPlaces, straightPlaces}) {
   const parts = [];
   if (drivingPlaces) parts.push('Para cada filial com distance.basis igual a driving, informe a distância de carro em quilômetros com uma casa decimal e o tempo em minutos arredondado para cima, por exemplo “2,4 km de carro, cerca de 7 min”.');
   if (straightPlaces || basisDelivered === 'straight_line') parts.push('Para cada filial com distance.basis igual a straight_line, diga que a distância é em linha reta.');
-  parts.push('Totais de ida e volta entre paradas são sempre em linha reta.');
   return parts.join(' ');
 }
 
@@ -216,7 +216,7 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
       for (const node of place.nodes) {
         node.distance = distance;
         if (planning) {
-          // The planner ranks by rankKm and still measures round trips with distanceKm, the straight line.
+          // The planner ranks branches by rankKm; distanceKm stays as the retailer reported it.
           if (rankKm != null) node.rankKm = round(rankKm);
         } else {
           delete node.rankKm;
@@ -249,7 +249,7 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
         origin: origin ? origin.source : 'retailer_supplied',
         ...(origin?.geocodedBy && {geocodedBy: origin.geocodedBy}),
         shortlistPerRetailer: config.shortlist, drivingPlaces, straightLinePlaces: straightPlaces,
-        trafficRequested: false, trafficApplied: 'none', roundTripBasis: 'straight_line', attempts,
+        trafficRequested: false, trafficApplied: 'none', attempts,
         guidance: guidanceText({basisDelivered, drivingPlaces, straightPlaces}),
         ...(basisRequested === 'driving' && !drivingPlaces && {notice: unavailableNotice}),
       };

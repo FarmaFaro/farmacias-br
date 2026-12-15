@@ -36,7 +36,7 @@ test('one-stop price and two-chain savings use properly quoted products',async()
   const r=await report(items.slice(0,2),{drogasil:lines=>drug({A:5,B:8},lines),
     paguemenos:lines=>partner({A:[7,'one'],B:[4,'one']},lines)},ids.slice(0,2));
   assert.deepEqual(r.crossRetailerPlans.plans.map(p=>[p.stopCount,p.totalBRL]),[[1,11],[2,9]]);
-  assert.deepEqual(r.crossRetailerPlans.comparison,{savingsBRL:2,extraStops:1,extraKm:null});
+  assert.deepEqual(r.crossRetailerPlans.comparison,{savingsBRL:2,extraStops:1});
 });
 
 test('a joint pickup absent from the individual rows can minimize stops in a four-item cross-chain basket',async()=>{
@@ -75,7 +75,8 @@ test('a joint pickup absent from the individual rows can minimize stops in a fou
     assert.deepEqual(jointStop.pickups.map(p=>[p.item,p.evidence]),[[0,'quoted_pickup'],[2,'quoted_pickup'],[3,'quoted_pickup']]);
     assert.equal(comparison.savingsBRL,3);
     assert.equal(comparison.extraStops,2);
-    assert.ok(plans.every(p=>Number.isFinite(p.roundTripKm)));
+    const km=s=>s.rankKm??s.distanceKm??Infinity;
+    assert.ok(plans.every(p=>!('roundTripKm' in p)&&p.stops.every((s,i,all)=>i===0||km(all[i-1])<=km(s))),'stops nearest first');
     const reply=shoppingReply(toolReply('plan_purchase',args,result));
     assert.equal(reply.structuredContent.nextAction,'answer_with_plan');
     assert.match(reply.content[0].text,/Centro/);
@@ -123,7 +124,7 @@ test('repeated packs at a shared partner point require a quote for the sum',asyn
   }
 });
 
-test('a farther branch wins when the two-stop round trip is shorter',async()=>{
+test('each stop is the branch nearest the origin, with no round trip',async()=>{
   const r=await report(items.slice(0,2),{
     drogasil:()=>({branchChoices:[[-0.01,0.011].map((longitude,i)=>({
       sku:'a',name:'A',packs:1,unitPriceBRL:5,
@@ -138,9 +139,10 @@ test('a farther branch wins when the two-stop round trip is shorter',async()=>{
     },
   },ids.slice(0,2));
   const [plan]=r.crossRetailerPlans.plans;
-  assert.equal(plan.stops.find(s=>s.retailerId==='drogasil').name,'along the route');
-  assert.ok(plan.roundTripKm>2.65 && plan.roundTripKm<2.68);
-  assert.equal(plan.routeExactAmongChosenStops,true);
+  assert.equal(plan.stops.find(s=>s.retailerId==='drogasil').name,'opposite direction');
+  assert.deepEqual(plan.stops.map(s=>s.retailerId),['drogasil','paguemenos'],'nearest first');
+  assert.equal('roundTripKm' in plan,false);
+  assert.equal('routeExactAmongChosenStops' in plan,false);
 });
 
 test('the first MCP text block gives the complete trip before bulky retailer details',async()=>{
@@ -245,7 +247,7 @@ test('route focus preserves partial coverage, clarification and the native Droga
   assert.match(reply.content[0].text,/falha na consulta/);
   const pending = {status:'needs_generic_preference',pendingBrands:['Marca A'],results:[]};
   assert.deepEqual(shoppingReply(toolReply('plan_purchase',args,pending),args).structuredContent.pendingBrands,['Marca A']);
-  const native = {status:'complete',plans:[{objective:'both',stopCount:1,totalBRL:6,roundTripKm:1,unfilled:[],
+  const native = {status:'complete',plans:[{objective:'both',stopCount:1,totalBRL:6,unfilled:[],
     stops:[{id:'1',name:'Loja Central',pickups:items.map(i=>({name:i.query,packs:1,reportedStock:5,unitPriceBRL:2}))}]}],
     searchComplete:false,stockIncomplete:true,priceIncomplete:true};
   for (const d of [native,{results:[{...native,retailerId:'drogasil'}],checkedRetailers:['drogasil']}]) {
@@ -262,7 +264,7 @@ test('a route-only partial basket asks about the actual local packs and retains 
   const {shoppingReply,toolReply} = await import('../src/server.js');
   const missing = {item:1,name:'Segunda marca',outcomes:[{retailerId:'drogariasaopaulo',reason:'presentation_choice'}]};
   const partialBasket = {requestedCount:2,filledCount:1,plans:[{objective:'both',totalBRL:5,
-    stopCount:1,roundTripKm:1,stops:[],unfilled:[missing]}]};
+    stopCount:1,stops:[],unfilled:[missing]}]};
   const choices = [{sku:'101',sellerId:'1',name:'Marca com 36 comprimidos'},
     {sku:'103',sellerId:'1',name:'Marca com 36 comprimidos + Porta Blíster'}];
   const args = {retailer:'drogariasaopaulo',items:items.slice(0,2),focus:'plans'};
@@ -275,18 +277,19 @@ test('a route-only partial basket asks about the actual local packs and retains 
   assert.doesNotMatch(result.reply,/101|103/);
 });
 
-test('shopper-facing MCP compares route length and names the branch at its address', async () => {
+test('shopper-facing MCP compares savings and stops and names the branch at its address', async () => {
   const {shoppingReply} = await import('../src/server.js');
   const stop = {retailerId:'drogariasaopaulo',name:'Filial Praça',address:{street:'Rua Principal',number:'12'},
     pickups:[{name:'Produto de teste',packs:1,unitPriceBRL:8,evidence:'quoted_pickup'}]};
-  const fewest = {objective:'fewest_stores',stopCount:1,roundTripKm:2,totalBRL:12,stops:[stop]};
-  const cheaper = {objective:'lowest_price',stopCount:2,roundTripKm:2.5,totalBRL:8,stops:[stop,{...stop,name:'Filial da Estação'}]};
-  const comparison = {savingsBRL:4,extraStops:1,extraKm:0.5};
+  const fewest = {objective:'fewest_stores',stopCount:1,totalBRL:12,stops:[stop]};
+  const cheaper = {objective:'lowest_price',stopCount:2,totalBRL:8,stops:[stop,{...stop,name:'Filial da Estação'}]};
+  const comparison = {savingsBRL:4,extraStops:1};
   const response = {content:[],structuredContent:{crossRetailerPlans:{status:'complete',plans:[fewest,cheaper],comparison}}};
   const reply = shoppingReply(response);
   assert.match(reply.content[0].text, /1 loja,/);
   assert.match(reply.content[0].text, /Drogaria São Paulo — Filial Praça — Rua Principal, 12/);
-  assert.match(reply.content[0].text, /4,00.*1 parada a mais.*500 m a mais.*linha reta/);
+  assert.match(reply.content[0].text, /4,00 no total estimado, com 1 parada a mais\./);
+  assert.doesNotMatch(reply.content[0].text, /ida e volta|percurso/);
   assert.equal(reply.structuredContent.crossRetailerPlans.comparison,comparison);
 });
 

@@ -33,7 +33,7 @@ try {
       assert.equal(data.nextAction,'answer_with_plan');
       assert.match(data.reply,/Menos lojas/);
       assert.match(data.reply,/menor preço estimado/i);
-      assert.match(data.reply,/ida e volta em linha reta/);
+      assert.doesNotMatch(data.reply,/ida e volta/);
       assert.doesNotMatch(data.reply,/optionTables|pickupPointId/);
       for (const {brand} of products) assert.ok(data.reply.toLowerCase().includes(brand.toLowerCase()));
       console.log(data.reply);
@@ -56,8 +56,7 @@ try {
       assert.ok(new Set(cheapest.stops.map(s=>s.retailerId)).size > 1);
       assert.equal(report.comparison.savingsBRL,(Math.round(fewest.totalBRL*100)-Math.round(cheapest.totalBRL*100))/100);
       assert.equal(report.comparison.extraStops,cheapest.stopCount-fewest.stopCount);
-      assert.ok(Number.isFinite(fewest.roundTripKm) && Number.isFinite(cheapest.roundTripKm));
-      assert.equal(report.comparison.extraKm,cheapest.roundTripKm-fewest.roundTripKm);
+      assert.ok(!('roundTripKm' in fewest) && !('extraKm' in report.comparison));
     }
     for (const plan of report.plans) {
       const items = plan.stops.flatMap(stop=>stop.pickups);

@@ -39,7 +39,8 @@ function verifySplit(result) {
       cents += line.packs * Math.round(line.unitPriceBRL * 100);
     }
     assert.equal(Math.round(plan.totalBRL * 100), cents);
-    assert.ok(Number.isFinite(plan.roundTripKm) && plan.roundTripKm >= 0);
+    assert.ok(!('roundTripKm' in plan));
+    assert.ok(plan.stops.every(stop => Number.isFinite(stop.distanceKm) && stop.distanceKm >= 0));
   }
 }
 

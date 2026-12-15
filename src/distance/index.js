@@ -80,6 +80,28 @@ export async function planningDistances(args, results) {
   }
 }
 
+// For drogasil-cli, which chooses branches inside planPurchase: given the
+// stocked branches, returns their rankKm by id from the same per-request
+// measurement. Returns null when distances are off; the planner then keeps
+// Drogasil's straight-line order.
+export function drivingRanks(args, retailerId = 'drogasil') {
+  return async stores => {
+    try {
+      service ??= buildDistanceService();
+      const built = await service;
+      if (!built) return null;
+      const results = [{retailerId, stores: stores.map(store => ({...store, retailerId}))}];
+      const planned = await built.layer.apply('plan', args, {results}, {planning: true});
+      const ranks = new Map();
+      for (const store of planned?.results?.[0]?.stores ?? []) if (Number.isFinite(store.rankKm)) ranks.set(store.id, store.rankKm);
+      return ranks;
+    } catch (error) {
+      log({event: 'farmafaro.distance', operation: 'plan', outcome: 'ranking_failed', reason: error?.name});
+      return null;
+    }
+  };
+}
+
 export async function applyDistances(operation, args, result) {
   try {
     service ??= buildDistanceService();

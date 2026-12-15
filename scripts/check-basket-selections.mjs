@@ -83,8 +83,11 @@ async function readPlans(data, ids, surface, stock) {
     assert.equal(filled.size, partial?.filledCount ?? items.length);
     assert.deepEqual((plan.unfilled ?? []).map(line => line.item).sort(), items.flatMap((_,i) => filled.has(i) ? [] : [i]));
     assert.ok(Number.isFinite(plan.totalBRL) && Math.round(plan.totalBRL * 100) === cents);
-    assert.ok(Number.isFinite(plan.roundTripKm) && plan.roundTripKm >= 0, 'Distância do percurso sem confirmação');
-    const meters = Math.round(plan.roundTripKm * 1000);
+    // Plans compare the sum of each stop's distance from the origin; there is no round trip.
+    const km = stop => stop.rankKm ?? stop.distanceKm;
+    assert.ok(plan.stops.every(stop => Number.isFinite(km(stop)) && km(stop) >= 0), 'Distância da parada sem confirmação');
+    assert.ok(plan.stops.every((stop, i) => i === 0 || km(plan.stops[i-1]) <= km(stop)), 'Paradas fora da ordem de proximidade');
+    const meters = Math.round(plan.stops.reduce((sum, stop) => sum + km(stop), 0) * 1000);
     const lines = [...filled].sort().join(',');
     if (['both','fewest_stores'].includes(plan.objective)) ranks.stops = {lines, rank:[stops.size,meters,cents]};
     if (['both','lowest_price'].includes(plan.objective)) ranks.price = {lines, rank:[cents,stops.size,meters]};

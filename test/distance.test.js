@@ -244,7 +244,7 @@ function planResult() {
       {retailerId: 'drogasil', tables: [{rows: [{store: drogasilStore}]}], plans: [{stops: [{...drogasilStore, pickups: []}]}]},
       {retailerId: 'paguemenos', stores: [pmStore('1', condeBoaVista, 1.31), pmStore('2', derby, 3.1), pmStore('3', boaViagem, 6.2)]},
     ],
-    crossRetailerPlans: {distanceBasis: 'straight_line_round_trip', plans: [{roundTripKm: 2.6, stops: [{retailerId: 'paguemenos', ...pmStore('1', condeBoaVista, 1.31), pickups: []}]}]},
+    crossRetailerPlans: {plans: [{stops: [{retailerId: 'paguemenos', ...pmStore('2', derby, 3.1), pickups: []}, {retailerId: 'paguemenos', ...pmStore('1', condeBoaVista, 1.31), pickups: []}]}]},
     otherChain: {retailerId: 'panvel', stores: [{id: 'x', distanceKm: 2, address: {geoCoordinates: [derby.lng, derby.lat]}}]},
   };
 }
@@ -278,13 +278,16 @@ test('plan results get driving distances from one geocoded origin, labelled per 
   assert.ok(drogasil.distance.drivingKm >= drogasil.distance.straightLineKm);
   assert.equal(drogasil.distance.trafficApplied, false);
   assert.deepEqual(output.results[0].plans[0].stops[0].distance, drogasil.distance, 'every copy of a branch gets the same distance');
-  assert.equal(output.crossRetailerPlans.plans[0].roundTripKm, 2.6, 'round trips stay straight line');
+  const stops = output.crossRetailerPlans.plans[0].stops;
+  assert.deepEqual(stops.map(s => s.branchId), ['1', '2'], 'a plan shows its stops nearest first by the distance it shows');
+  assert.ok(stops.every(s => s.distance.basis === 'driving' && s.distanceKm === s.distance.drivingKm));
   assert.equal(output.otherChain.stores[0].distance, undefined, 'chains outside the scope keep their own distance');
   const info = output.distanceInfo;
   assert.equal(info.basisRequested, 'auto');
   assert.equal(info.basisDelivered, 'driving');
   assert.equal(info.origin, 'geocoded');
-  assert.equal(info.roundTripBasis, 'straight_line');
+  assert.equal('roundTripBasis' in info, false);
+  assert.doesNotMatch(info.guidance, /ida e volta/);
   assert.equal(info.notice, undefined);
   assert.match(info.guidance, /de carro/);
   assert.equal(store.usage('google', 'routes_matrix_essentials').day, 4, 'a branch listed under two ids is routed once');
@@ -349,12 +352,15 @@ test('reply text names the kind of distance for each stop', () => {
   assert.equal(describeDistance({basis: 'driving', drivingKm: 2.44, drivingMin: 6.2}), '2,4 km de carro, cerca de 7 min');
   assert.equal(describeDistance({basis: 'straight_line', straightLineKm: 1.307}), '1,3 km em linha reta');
   const stop = {retailerId: 'paguemenos', name: 'Pague Menos 1', address: {street: 'Rua 1', number: '1'}, pickups: []};
-  const plan = {objective: 'both', stopCount: 1, roundTripKm: 2.6, totalBRL: 5, stops: [stop]};
+  const plan = {objective: 'both', stopCount: 1, totalBRL: 5, stops: [stop]};
   const without = itineraryText({plans: [plan]});
-  assert.doesNotMatch(without, /de carro|cerca de/);
+  assert.doesNotMatch(without, /de carro|cerca de|km/);
+  assert.match(itineraryText({plans: [{...plan, stops: [{...stop, distanceKm: 1.307}]}]}), /Rua 1, 1 \(1,3 km em linha reta\)/,
+    'without the distance layer a stop shows the straight line the retailer reported');
   const withDriving = itineraryText({plans: [{...plan, stops: [{...stop, distance: {basis: 'driving', drivingKm: 2.44, drivingMin: 6.2}}]}]});
   assert.match(withDriving, /Pague Menos 1 — Rua 1, 1 \(2,4 km de carro, cerca de 7 min\)/);
-  assert.match(withDriving, /2,6 km de ida e volta em linha reta/);
+  assert.doesNotMatch(withDriving, /ida e volta/);
+  assert.match(withDriving, /1 loja, subtotal estimado de R\$\s5,00\./);
 });
 
 test('a refused Google request keeps the reason code and returns its units', async () => {
@@ -420,7 +426,7 @@ test('the planning pass ranks by driving distance and the final pass reuses the 
   assert.ok(byId['2'].rankKm < byId['1'].rankKm, 'closer by car ranks first');
   assert.ok(byId['3'].rankKm > 4.5, 'a branch outside the shortlist ranks after the routed ones');
   assert.equal(byId['3'].distance.basis, 'straight_line');
-  assert.equal(byId['2'].distanceKm, 3.1, 'distanceKm stays the straight line for round trips');
+  assert.equal(byId['2'].distanceKm, 3.1, 'distanceKm stays as the retailer reported it');
   const final = await layer.apply('plan', args, planned);
   assert.equal(calls, 1);
   assert.equal(final.results[1].stores.find(s => s.branchId === '2').rankKm, undefined);

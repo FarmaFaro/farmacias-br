@@ -436,7 +436,7 @@ export function shoppingReply(response, args = {}) {
   const itinerary = itineraryText(basket, native ? 'drogasil' : undefined);
   if (itinerary && !data.nextAction) {
     guidance.nextAction = basket.partialBasket ? 'answer_with_partial_basket' : 'answer_with_plan';
-    guidance.itineraryGuidance = 'Informe a filial e o endereço por item e o subtotal estimado. Quando houver uma comparação calculada, explique a economia, a mudança de paradas e a diferença de percurso em linha reta. Em uma cesta parcial, indique o que ficou pendente por rede. Apresente somente os roteiros verificados nesta resposta. Cada parada precisa da confirmação conjunta dos itens atribuídos a ela. As tabelas de opções servem para escolher produtos individualmente. Preserve os avisos de cobertura parcial.';
+    guidance.itineraryGuidance = 'Informe a filial, o endereço e a distância de cada parada até a origem, os itens e o subtotal estimado. Quando houver uma comparação calculada, explique a economia e a mudança de paradas. Em uma cesta parcial, indique o que ficou pendente por rede. Apresente somente os roteiros verificados nesta resposta. Cada parada precisa da confirmação conjunta dos itens atribuídos a ela. As tabelas de opções servem para escolher produtos individualmente. Preserve os avisos de cobertura parcial.';
   }
   if (onlyCatalogMisses && !itinerary && !data.nextAction) guidance.nextAction = 'answer_with_catalog_miss';
   if (compared.length && !itinerary && !data.nextAction) guidance.nextAction = 'show_presentation_comparisons';

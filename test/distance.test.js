@@ -402,3 +402,28 @@ test('tool descriptions offer distanceBasis and no longer promise straight-line 
   }
   await client.close();
 });
+
+test('the planning pass ranks by driving distance and the final pass reuses the same Google answer', async () => {
+  let calls = 0;
+  const {layer, store} = layerWith({shortlist: 2, compute: async ({destinations}) => {
+    calls++;
+    return destinations.map(d => ({destinationId: d.id, status: 'ok', drivingMin: 5,
+      drivingKm: d.id.startsWith('paguemenos@') && d.point.lat === condeBoaVista.lat ? 4.5 : d.straightLineKm * 1.2}));
+  }});
+  const args = {origin: {latitude: marcoZero.lat, longitude: marcoZero.lng}};
+  const planned = await layer.apply('plan', args, {results: planResult().results}, {planning: true});
+  const stores = planned.results[1].stores;
+  assert.equal(planned.distanceInfo, undefined);
+  assert.deepEqual(stores.map(s => s.branchId), ['1', '2', '3'], 'the planner, not this pass, orders its options');
+  const byId = Object.fromEntries(stores.map(s => [s.branchId, s]));
+  assert.equal(byId['1'].rankKm, 4.5);
+  assert.ok(byId['2'].rankKm < byId['1'].rankKm, 'closer by car ranks first');
+  assert.ok(byId['3'].rankKm > 4.5, 'a branch outside the shortlist ranks after the routed ones');
+  assert.equal(byId['3'].distance.basis, 'straight_line');
+  assert.equal(byId['2'].distanceKm, 3.1, 'distanceKm stays the straight line for round trips');
+  const final = await layer.apply('plan', args, planned);
+  assert.equal(calls, 1);
+  assert.equal(final.results[1].stores.find(s => s.branchId === '2').rankKm, undefined);
+  assert.equal(final.distanceInfo.basisDelivered, 'driving');
+  assert.equal(store.usage('google', 'routes_matrix_essentials').day, 3);
+});

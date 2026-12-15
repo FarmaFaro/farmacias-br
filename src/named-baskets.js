@@ -7,6 +7,7 @@ import {providers} from './providers.js';
 import {basketGenericOutcomes} from './basket-generics.js';
 import {basketCoverage, expandedBranches, scopeExpansion} from './stock-coverage.js';
 import {distanceBasis} from './distance/text.js';
+import {planningDistances} from './distance/index.js';
 export {basketCoverage} from './stock-coverage.js';
 import {nameChoices, choiceFollowup, retailerQuestion} from './name-choices.js';
 
@@ -165,7 +166,9 @@ async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clar
   const quoteSubset = (id,indices,chosen) => chosen ? plan(id,chosen,{...localArgs,fixedOffers:true}) :
     plan(id,localItems(indices.map(i=>items[i]),id),localArgs);
   if (retailer) {
-    const result = withCatalogMisses(retailer, await plan(retailer,localItems(items,retailer),localArgs), items);
+    let result = withCatalogMisses(retailer, await plan(retailer,localItems(items,retailer),localArgs), items);
+    // Closest stops by driving distance when a provider answers. A no-op when distances are off.
+    [result] = await planningDistances(args, [result]);
     const nativePartial = ['partial','unfilled'].includes(result.status);
     if (!planPickups || result.pendingBrands || (retailer === 'drogasil' && !nativePartial)) {
       if (!result.tables || retailer === 'drogasil') return result;
@@ -200,6 +203,8 @@ async function planBasket(args,{resolve=resolveMedication, plan:customPlan, clar
     results = await Promise.all(results.map(result => result.coverage?.canExpand ? lookup(result.retailerId,args) : result));
     coverage = {...basketCoverage(results, args.store), canExpand:false};
   }
+  // Closest stops by driving distance when a provider answers. A no-op when distances are off.
+  results = await planningDistances(args, results);
   const expandedSearch = args.expandSearch ? expandedBranches(results, expandEligible) : null;
   if (expandedSearch) coverage = {...coverage,canExpand:false};
   const nativePartial = ids.length === 1 && ['partial','unfilled'].includes(results[0].status);

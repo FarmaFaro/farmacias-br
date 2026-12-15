@@ -128,8 +128,10 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
         return {point, source: 'geocoded', geocodedBy: geocoder.id};
       } catch (error) {
         const kind = error instanceof ProviderError ? error.kind : 'invalid_response';
-        attempts.push({provider: geocoder.id, step: 'geocode', outcome: kind, units: 1, ms: Date.now() - started});
-        if (kind === 'auth') alert('auth_failed', geocoder.id);
+        if (error?.notBilled) store.refund(reservation);
+        attempts.push({provider: geocoder.id, step: 'geocode', outcome: kind, ...(error?.detail && {detail: error.detail}),
+          units: error?.notBilled ? 0 : 1, ms: Date.now() - started});
+        if (kind === 'auth') alert('auth_failed', geocoder.id, error?.detail);
       }
     }
     return null;
@@ -210,7 +212,7 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
         ...(basisRequested === 'driving' && !drivingPlaces && {notice: unavailableNotice}),
       };
       log({event: 'farmafaro.distance', operation, basisRequested, basisDelivered, provider: info.provider, origin: info.origin,
-        places: places.length, drivingPlaces, attempts: attempts.map(({provider, step, outcome, units, ms}) => ({provider, step, outcome, units, ms})),
+        places: places.length, drivingPlaces, attempts: attempts.map(({provider, step, outcome, detail, units, ms}) => ({provider, step, outcome, detail, units, ms})),
         ms: Date.now() - started});
       return {...data, distanceInfo: info};
     },

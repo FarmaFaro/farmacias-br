@@ -32,7 +32,14 @@ export class MemoryStore {
       const id = [provider, sku, period, key].join('|');
       this.usageRows.set(id, (this.usageRows.get(id) ?? 0) + units);
     }
-    return {ok: true};
+    return {ok: true, provider, sku, units, periods};
+  }
+  // Returns units of a request the vendor refused, in the windows they were taken from.
+  refund({provider, sku, units, periods}) {
+    for (const {period, key} of periods ?? []) {
+      const id = [provider, sku, period, key].join('|');
+      this.usageRows.set(id, Math.max(0, (this.usageRows.get(id) ?? 0) - units));
+    }
   }
   usage(provider, sku, now = new Date()) {
     const keys = windowKeys(now, vendorTimeZones[provider]);
@@ -67,6 +74,7 @@ export async function openSqliteStore(path) {
   const read = db.prepare('SELECT units FROM usage WHERE provider=? AND sku=? AND period=? AND key=?');
   const add = db.prepare(`INSERT INTO usage(provider, sku, period, key, units) VALUES (?,?,?,?,?)
     ON CONFLICT(provider, sku, period, key) DO UPDATE SET units = units + excluded.units`);
+  const subtract = db.prepare('UPDATE usage SET units = max(0, units - ?) WHERE provider=? AND sku=? AND period=? AND key=?');
   const origin = db.prepare('SELECT lat, lng, provider, stored_at FROM origins WHERE key=?');
   const remember = db.prepare(`INSERT INTO origins(key, lat, lng, provider, stored_at) VALUES (?,?,?,?,?)
     ON CONFLICT(key) DO UPDATE SET lat=excluded.lat, lng=excluded.lng, provider=excluded.provider, stored_at=excluded.stored_at`);
@@ -85,7 +93,7 @@ export async function openSqliteStore(path) {
         }
         for (const {period, key} of periods) add.run(provider, sku, period, key, units);
         db.exec('COMMIT');
-        return {ok: true};
+        return {ok: true, provider, sku, units, periods};
       } catch (error) {
         db.exec('ROLLBACK');
         throw error;
@@ -95,6 +103,9 @@ export async function openSqliteStore(path) {
       const keys = windowKeys(now, vendorTimeZones[provider]);
       return Object.fromEntries(Object.entries(keys).map(([period, key]) =>
         [period, read.get(provider, sku, period, key)?.units ?? 0]));
+    },
+    refund({provider, sku, units, periods}) {
+      for (const {period, key} of periods ?? []) subtract.run(units, provider, sku, period, key);
     },
     cachedOrigin(key, maxAgeMs, now = Date.now()) {
       const row = origin.get(key);

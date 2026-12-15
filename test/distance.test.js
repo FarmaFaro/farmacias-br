@@ -384,3 +384,21 @@ test('a refused Google request keeps the reason code and returns its units', asy
   await assert.rejects(googleGeocoder({apiKey: 'k', fetch: disabled.fetch}).geocodeCep('50030230', 1000),
     error => error.detail === 'REQUEST_DENIED SERVICE_DISABLED');
 });
+
+test('tool descriptions offer distanceBasis and no longer promise straight-line distances', async () => {
+  const {Client} = await import('@modelcontextprotocol/sdk/client/index.js');
+  const {InMemoryTransport} = await import('@modelcontextprotocol/sdk/inMemory.js');
+  const {createServer} = await import('../src/server.js');
+  const [serverSide, clientSide] = InMemoryTransport.createLinkedPair();
+  await createServer().connect(serverSide);
+  const client = new Client({name: 'distance-check', version: '1'});
+  await client.connect(clientSide);
+  const {tools} = await client.listTools();
+  const plan = tools.find(tool => tool.name === 'plan_purchase');
+  assert.doesNotMatch(plan.description, /straight-line distances/);
+  assert.match(plan.description, /distanceInfo\.guidance/);
+  for (const name of ['plan_purchase', 'find_nearby_stock', 'pharmacy_stores', 'pharmacy_stock']) {
+    assert.deepEqual(tools.find(tool => tool.name === name).inputSchema.properties.distanceBasis.enum, ['auto', 'driving', 'straight_line'], name);
+  }
+  await client.close();
+});

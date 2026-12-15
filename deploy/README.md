@@ -57,7 +57,7 @@ Build the Claude directory distribution with `python3 scripts/package-remote-plu
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `DISTANCE_PROVIDERS` | empty (off) | Ordered driving providers. Only `google` exists today. Straight line is always the last resort. |
+| `DISTANCE_PROVIDERS` | empty (off) | Ordered driving providers: `google`, or `simulated` outside production. Straight line is always the last resort. |
 | `GOOGLE_MAPS_API_KEY` | none | Key restricted to Routes API and Geocoding API. Lives in `/etc/farmafaro/hosted.env` or `hosted-staging.env`. |
 | `DISTANCE_GOOGLE_MATRIX_PER_DAY` / `_PER_MONTH` | 280 / 9000 | Route elements FarmaFaro may use. Days and months follow Pacific time, as Google bills. |
 | `DISTANCE_GOOGLE_GEOCODE_PER_DAY` / `_PER_MONTH` | 90 / 2500 | Geocoding requests FarmaFaro may use. |
@@ -66,7 +66,19 @@ Build the Claude directory distribution with `python3 scripts/package-remote-plu
 
 Units are reserved in a SQLite transaction before each call, so concurrent requests cannot pass a limit. A rejected key or a spent limit sends one Sentry event per hour (`operation:distance_provider`). A provider that fails three times in a row is skipped for five minutes. Set Google Cloud quotas and a budget alert as well; the defaults above keep staging and production together below Google's free monthly amounts.
 
-Staging (`farmafaro-mcp-staging.service`) listens only on `127.0.0.1:8792` with `--http`, its own key in `/etc/farmafaro/hosted-staging.env`, its own state in `/var/lib/farmafaro-staging` and no Sentry or Panvel queue. `farmafaro-staging-sync.timer` deploys each new commit on `main` to staging after `npm ci` and `npm test` pass. Non-secret settings live in `/etc/farmafaro-distance/{production,staging}.env`, which `farmafaro-deploy` may edit. `FARMAFARO_STAGING_MODE` in `staging.env` switches staging between `--http` and `--hosted` without root.
+Staging (`farmafaro-mcp-staging.service`) listens on `127.0.0.1:8792` with its own key in `/etc/farmafaro/hosted-staging.env`, its own state in `/var/lib/farmafaro-staging` and no Panvel queue. `farmafaro-staging-sync.timer` deploys each new commit on `main` to staging after `npm ci` and `npm test` pass. Non-secret settings live in `/etc/farmafaro-distance/{production,staging}.env`, which `farmafaro-deploy` may edit. `FARMAFARO_STAGING_MODE` in `staging.env` switches staging between `--http` and `--hosted` without root.
+
+Staging is public at `https://mcp-staging.farmafaro.com/mcp` only in `--hosted` mode. It signs in through the separate WorkOS Staging environment of the FarmaFaro project, whose default resource indicator is that address and whose sign-up is off, so only its existing users can sign in. Its tokens are never valid for production, and production's are never valid for staging. The Cloudflare tunnel routes the staging hostname to port 8792; never route it while staging runs with `--http`. Staging's `staging.env`:
+
+| Setting | Staging value | Meaning |
+| --- | --- | --- |
+| `FARMAFARO_STAGING_MODE` | `--hosted` | WorkOS sign-in. |
+| `FARMAFARO_AUTHKIT_ISSUER` | the Staging AuthKit origin | Issuer of the staging tokens. |
+| `FARMAFARO_RESOURCE_URL` | `https://mcp-staging.farmafaro.com/mcp` | The address tokens must name. Production omits it and uses `https://mcp.farmafaro.com/mcp`. |
+| `FARMAFARO_ENVIRONMENT` | `staging` | Sentry `environment` of every event. Production omits it and reports `production`. |
+| `DISTANCE_PROVIDERS` | `simulated` | Car distances derived from the straight line, with no vendor call and no budget, so staging runs never spend or exhaust Google's limits. Refused when the environment is production. The CEP is still geocoded by Google with the staging key, cached for 30 days. |
+
+`FARMACIAS_SENTRY_DSN` for staging goes in the root-owned `hosted-staging.env`, the same DSN as production; the environment tag keeps the events apart.
 
 Run `deploy/setup-distance.sh <commit>` once as root to install these pieces. Afterwards `farmafaro-deploy` deploys a tested commit to production:
 

@@ -20,6 +20,21 @@ test('a failed snapshot start is reported under its own retailer', () => {
   assert.equal(rows[1].outcome,'upstream_failure');
   assert.doesNotMatch(JSON.stringify(rows),/private/);
 });
+test('events carry the configured environment, production by default', async () => {
+  for (const [environment, expected] of [[undefined, 'production'], ['staging', 'staging']]) {
+    const envelopes = [];
+    const monitor = createMonitoring(dsn, {journal: () => {}, ...(environment && {environment}),
+      send: async (_url, init) => { envelopes.push(init.body); return new Response('{}'); }});
+    await assert.rejects(monitor.run('pharmacy_stock', {retailer:'paguemenos', sku:'1'}, async () => { throw Error('boom'); }));
+    await monitor.close();
+    const payloads = envelopes.map(e => JSON.parse(e.trim().split('\n')[2]));
+    assert.equal(payloads.find(p => p.fingerprint).environment, expected);
+    const metric = payloads.flatMap(p => p.items ?? [])[0];
+    assert.equal(metric.attributes.environment.value, expected);
+  }
+  assert.throws(() => createMonitoring(dsn, {environment:'Staging Env'}));
+});
+
 test('records the failed basket line, ordinary zero stock, and the successful denominator without personal data', async () => {
   const envelopes = [], journal = [];
   const monitor = createMonitoring(dsn, { journal: line => journal.push(line), send: async (url, init) => {

@@ -55,11 +55,13 @@ export function createDistanceChain({providers, store, budgets, timeoutMs = 4000
         const batches = [];
         for (let i = 0; i < destinations.length; i += maxDestinations) batches.push(destinations.slice(i, i + maxDestinations));
         let units = 0, refused = null;
+        const reservations = [];
         for (const batch of batches) {
           for (const {sku, units: cost} of provider.costUnits(batch.length)) {
             if (!store) { refused = {sku, reason: 'budget_store_unavailable'}; break; }
             const reservation = store.reserve(provider.id, sku, cost, budgets?.[provider.id]?.[sku]);
             if (!reservation.ok) { refused = {sku, reason: 'budget_exhausted', period: reservation.period}; break; }
+            reservations.push(reservation);
             units += cost;
           }
           if (refused) break;
@@ -78,10 +80,12 @@ export function createDistanceChain({providers, store, budgets, timeoutMs = 4000
           return {provider: provider.id, elements, attempts};
         } catch (error) {
           const kind = error instanceof ProviderError ? error.kind : 'invalid_response';
+          // A request refused before any computation is not billed.
+          if (error?.notBilled) { for (const reservation of reservations) store.refund(reservation); units = 0; }
           breaker.failure();
-          attempts.push({provider: provider.id, outcome: kind, units, ms: Date.now() - started});
+          attempts.push({provider: provider.id, outcome: kind, ...(error?.detail && {detail: error.detail}), units, ms: Date.now() - started});
           // A rejected key or a disabled API needs a person to fix the configuration.
-          if (kind === 'auth') alert('auth_failed', provider.id);
+          if (kind === 'auth') alert('auth_failed', provider.id, error?.detail);
         }
       }
       return {provider: null, elements: null, attempts};

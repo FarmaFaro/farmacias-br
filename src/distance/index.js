@@ -15,13 +15,15 @@ let alertSink = null;
 export function setDistanceAlertSink(sink) { alertSink = sink; }
 
 const lastAlert = new Map();
-function alert(kind, provider) {
-  const key = kind + ':' + provider;
+function alert(kind, provider, detail) {
+  const reason = /([A-Z][A-Z0-9_]+)$/.exec(String(detail ?? ''))?.[1];
+  const shape = reason ? kind + ':' + reason : kind;
+  const key = shape + ':' + provider;
   const now = Date.now();
   if (now - (lastAlert.get(key) ?? 0) < 60 * 60_000) return;
   lastAlert.set(key, now);
-  console.error(JSON.stringify({event: 'farmafaro.distance_alert', kind, provider}));
-  try { alertSink?.(kind, provider); } catch {}
+  console.error(JSON.stringify({event: 'farmafaro.distance_alert', kind, provider, ...(reason && {reason})}));
+  try { alertSink?.(shape, provider); } catch {}
 }
 
 const log = line => console.error(JSON.stringify(line));

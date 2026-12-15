@@ -2,11 +2,15 @@ import {toLatLng} from './geo.js';
 
 // A provider failure that should move the request to the next provider.
 // kind: timeout, network, server, rate_limited, auth, bad_request, invalid_response.
+// notBilled marks a request the vendor refused before computing anything, so
+// its reserved units can be returned.
 export class ProviderError extends Error {
-  constructor(kind, detail) {
+  constructor(kind, detail, {notBilled = false} = {}) {
     super(detail ? `${kind}: ${detail}` : kind);
     this.name = 'ProviderError';
     this.kind = kind;
+    this.detail = detail ?? null;
+    this.notBilled = notBilled;
   }
 }
 
@@ -15,11 +19,37 @@ const GEOCODE_URL = 'https://maps.googleapis.com/maps/api/geocode/json';
 // Google requires a field mask, and `status` must be in it or every element reads as OK.
 const FIELD_MASK = 'originIndex,destinationIndex,status,condition,distanceMeters,duration,staticDuration,fallbackInfo';
 
-function httpError(status) {
-  if (status === 401 || status === 403) return new ProviderError('auth', 'HTTP ' + status);
-  if (status === 429) return new ProviderError('rate_limited', 'HTTP 429');
-  if (status >= 500) return new ProviderError('server', 'HTTP ' + status);
-  return new ProviderError('bad_request', 'HTTP ' + status);
+// Google's error body names the cause, such as API_KEY_IP_ADDRESS_BLOCKED or
+// SERVICE_DISABLED. Only that code is kept; messages can echo addresses.
+async function errorReason(response) {
+  try {
+    const error = (await response.json())?.error;
+    const info = error?.details?.find(detail => typeof detail?.reason === 'string');
+    const reason = info?.reason ?? error?.status;
+    return typeof reason === 'string' && /^[A-Z0-9_]{1,64}$/.test(reason) ? reason : null;
+  } catch {
+    return null;
+  }
+}
+
+async function httpError(response) {
+  const {status} = response;
+  const detail = ['HTTP ' + status, await errorReason(response)].filter(Boolean).join(' ');
+  const refused = status >= 400 && status < 500;
+  if (status === 401 || status === 403) return new ProviderError('auth', detail, {notBilled: refused});
+  if (status === 429) return new ProviderError('rate_limited', detail, {notBilled: refused});
+  if (status >= 500) return new ProviderError('server', detail);
+  return new ProviderError('bad_request', detail, {notBilled: refused});
+}
+
+// The Geocoding API answers refusals with HTTP 200 and a free-text message.
+function geocodeDenial(message) {
+  const text = String(message ?? '');
+  if (/ip address|ip, site/i.test(text)) return 'API_KEY_IP_ADDRESS_BLOCKED';
+  if (/project is not authorized|not activated|not enabled|disabled/i.test(text)) return 'SERVICE_DISABLED';
+  if (/billing/i.test(text)) return 'BILLING_DISABLED';
+  if (/invalid/i.test(text)) return 'API_KEY_INVALID';
+  return null;
 }
 
 async function send(fetcher, url, init, timeoutMs) {
@@ -30,7 +60,7 @@ async function send(fetcher, url, init, timeoutMs) {
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new ProviderError('timeout');
     throw new ProviderError('network', error?.cause?.code ?? error?.name);
   }
-  if (!response.ok) throw httpError(response.status);
+  if (!response.ok) throw await httpError(response);
   try {
     return await response.json();
   } catch {
@@ -117,9 +147,9 @@ export function googleGeocoder({apiKey, fetch: fetcher = globalThis.fetch}) {
           return point;
         }
         case 'ZERO_RESULTS': return null;
-        case 'OVER_QUERY_LIMIT': case 'OVER_DAILY_LIMIT': throw new ProviderError('rate_limited', data.status);
-        case 'REQUEST_DENIED': throw new ProviderError('auth', data.status);
-        case 'INVALID_REQUEST': throw new ProviderError('bad_request', data.status);
+        case 'OVER_QUERY_LIMIT': case 'OVER_DAILY_LIMIT': throw new ProviderError('rate_limited', data.status, {notBilled: true});
+        case 'REQUEST_DENIED': throw new ProviderError('auth', [data.status, geocodeDenial(data.error_message)].filter(Boolean).join(' '), {notBilled: true});
+        case 'INVALID_REQUEST': throw new ProviderError('bad_request', data.status, {notBilled: true});
         default: throw new ProviderError('server', String(data?.status ?? 'no status'));
       }
     },

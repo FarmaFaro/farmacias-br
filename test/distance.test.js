@@ -356,3 +356,31 @@ test('reply text names the kind of distance for each stop', () => {
   assert.match(withDriving, /Pague Menos 1 — Rua 1, 1 \(2,4 km de carro, cerca de 7 min\)/);
   assert.match(withDriving, /2,6 km de ida e volta em linha reta/);
 });
+
+test('a refused Google request keeps the reason code and returns its units', async () => {
+  const blocked = {error: {code: 403, message: 'Requests from 2604:a880::1 are blocked.', status: 'PERMISSION_DENIED',
+    details: [{'@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'API_KEY_IP_ADDRESS_BLOCKED', domain: 'googleapis.com'}]}};
+  const {fetch} = fakeFetch(() => response(blocked, {status: 403}));
+  const store = new MemoryStore();
+  const alerts = [];
+  const chain = createDistanceChain({store, budgets, alert: (...args) => alerts.push(args), providers: [googleRoutes({apiKey: 'k', fetch})]});
+  const answer = await chain.driving(marcoZero, destinationsFor([condeBoaVista, derby]));
+  assert.equal(answer.provider, null);
+  assert.equal(answer.attempts[0].outcome, 'auth');
+  assert.equal(answer.attempts[0].detail, 'HTTP 403 API_KEY_IP_ADDRESS_BLOCKED');
+  assert.equal(answer.attempts[0].units, 0);
+  assert.doesNotMatch(JSON.stringify(answer.attempts), /2604/, 'the message with addresses is dropped');
+  assert.deepEqual(store.usage('google', 'routes_matrix_essentials'), {day: 0, month: 0});
+  assert.deepEqual(alerts, [['auth_failed', 'google', 'HTTP 403 API_KEY_IP_ADDRESS_BLOCKED']]);
+  // A server error may have been computed, so its units stay counted.
+  const failing = fakeFetch(() => response({}, {status: 503}));
+  const counted = createDistanceChain({store, budgets, providers: [googleRoutes({apiKey: 'k', fetch: failing.fetch})]});
+  assert.equal((await counted.driving(marcoZero, destinationsFor([condeBoaVista]))).attempts[0].units, 1);
+  assert.equal(store.usage('google', 'routes_matrix_essentials').day, 1);
+  const denied = fakeFetch(() => response({status: 'REQUEST_DENIED', error_message: 'This IP, site or mobile application is not authorized to use this API key. Request received from IP address 2604:a880::1, with empty referer'}));
+  await assert.rejects(googleGeocoder({apiKey: 'k', fetch: denied.fetch}).geocodeCep('50030230', 1000),
+    error => error.kind === 'auth' && error.notBilled && error.detail === 'REQUEST_DENIED API_KEY_IP_ADDRESS_BLOCKED');
+  const disabled = fakeFetch(() => response({status: 'REQUEST_DENIED', error_message: 'This API project is not authorized to use this API.'}));
+  await assert.rejects(googleGeocoder({apiKey: 'k', fetch: disabled.fetch}).geocodeCep('50030230', 1000),
+    error => error.detail === 'REQUEST_DENIED SERVICE_DISABLED');
+});

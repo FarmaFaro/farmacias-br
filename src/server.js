@@ -516,8 +516,12 @@ export function createServer(monitor = null, hosted = null) {
   registerDrogasilTools({
     registerTool(name, options, handler) {
       if (name === 'plan_purchase') {
+        // Distances now follow each branch's distance.basis, so the inherited
+        // straight-line wording would contradict driving results.
+        const description = options.description.replace('straight-line distances.',
+          'the distance of each branch labelled as distanceInfo.guidance says.');
         return registry.registerTool(name, {...options, inputSchema:purchaseSchema,
-          description:purchaseDescription + ' ' + options.description}, async args =>
+          description:purchaseDescription + ' ' + description}, async args =>
           shoppingReply(toolReply(name, args, await request('plan', args)), args));
       }
       if (name==='compare_pharmacy_prices') {

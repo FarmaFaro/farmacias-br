@@ -94,8 +94,13 @@ function shortlist(allPlaces, k, max) {
   return [...chosen].sort((a, b) => Number(b.featured) - Number(a.featured) || a.straightLineKm - b.straightLineKm).slice(0, max);
 }
 
-function guidanceText({basisDelivered, drivingPlaces, straightPlaces}) {
+// Staging's simulated distances are labelled as such. Without this line,
+// Claude may replace them with directions from another source.
+export const simulatedGuidance = 'Este é o ambiente de testes do FarmaFaro: as distâncias de carro desta resposta são simuladas a partir da linha reta. Mostre-as como vieram, diga uma vez que são simuladas e não busque distâncias em outras fontes.';
+
+function guidanceText({basisDelivered, drivingPlaces, straightPlaces, provider}) {
   const parts = [];
+  if (drivingPlaces && provider === 'simulated') parts.push(simulatedGuidance);
   if (drivingPlaces) parts.push('Para cada filial com distance.basis igual a driving, informe a distância de carro em quilômetros com uma casa decimal e o tempo em minutos arredondado para cima, por exemplo “2,4 km de carro, cerca de 7 min”.');
   if (straightPlaces || basisDelivered === 'straight_line') parts.push('Para cada filial com distance.basis igual a straight_line, diga que a distância é em linha reta.');
   return parts.join(' ');
@@ -250,7 +255,7 @@ export function createDistanceLayer({config, chain, geocoders, store, directory,
         ...(origin?.geocodedBy && {geocodedBy: origin.geocodedBy}),
         shortlistPerRetailer: config.shortlist, drivingPlaces, straightLinePlaces: straightPlaces,
         trafficRequested: false, trafficApplied: 'none', attempts,
-        guidance: guidanceText({basisDelivered, drivingPlaces, straightPlaces}),
+        guidance: guidanceText({basisDelivered, drivingPlaces, straightPlaces, provider: drivingPlaces ? context.provider : null}),
         ...(basisRequested === 'driving' && !drivingPlaces && {notice: unavailableNotice}),
       };
       log({event: 'farmafaro.distance', operation, basisRequested, basisDelivered, provider: info.provider, origin: info.origin,

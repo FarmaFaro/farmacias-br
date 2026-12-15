@@ -59,9 +59,9 @@ test('hosted discovery advertises its exact protected resource and validates hos
   assert.throws(() => hostedApp({issuer:'http://example.org'}));
 });
 
-test('another environment serves its own address and refuses tokens for production', async t => {
+test('staging serves its own address and refuses tokens for production', async t => {
   const staging = 'https://mcp-staging.farmafaro.com/mcp';
-  const send = await client(t, {resourceUrl:staging});
+  const send = await client(t, {environment:'staging'});
   const host = {host:'mcp-staging.farmafaro.com'};
   assert.deepEqual(await (await send({path:'/.well-known/oauth-protected-resource/mcp', headers:host})).json(),
     {resource:staging, authorization_servers:[issuer], bearer_methods_supported:['header']});
@@ -74,10 +74,7 @@ test('another environment serves its own address and refuses tokens for producti
   assert.equal((await send({headers:host, token:await sign({sub:owner})})).status, 401, 'a token for production is refused');
   const listed = await send({headers:host, token:await sign({sub:owner, aud:staging}), rpc:{method:'tools/list', params:{}}});
   assert.ok((await result(listed)).result.tools.length > 0);
-  for (const bad of ['http://mcp-staging.farmafaro.com/mcp', 'https://mcp-staging.farmafaro.com/other',
-    'https://mcp-staging.farmafaro.com/mcp?x=1', 'not a url']) {
-    assert.throws(() => hostedApp({issuer, keys:publicKey, resourceUrl:bad}));
-  }
+  assert.throws(() => hostedApp({issuer, keys:publicKey, environment:'development'}), /production or staging/);
 });
 
 test('only unexpired, signed user access tokens for this MCP are accepted', async t => {

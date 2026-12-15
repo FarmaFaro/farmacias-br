@@ -441,6 +441,7 @@ test('simulated routes answer without a vendor or budget, only outside productio
   assert.deepEqual(production.unknownProviders, ['simulated']);
   const staging = distanceConfig({DISTANCE_PROVIDERS: 'simulated', FARMAFARO_ENVIRONMENT: 'staging'});
   assert.deepEqual(staging.providers, ['simulated']);
+  assert.throws(() => distanceConfig({DISTANCE_PROVIDERS: 'simulated', FARMAFARO_ENVIRONMENT: 'stagin'}), /production or staging/);
   const chain = createDistanceChain({providers: [simulatedRoutes()], store: null, budgets: staging.budgets});
   const answer = await chain.driving(marcoZero, [{id: 'a', point: marcoZero, straightLineKm: 2}]);
   assert.equal(answer.provider, 'simulated');

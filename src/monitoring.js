@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {deploymentEnvironment} from './environment.js';
 import { createRequire } from 'node:module';
 import { createTransport, getEnvelopeEndpointWithUrlEncodedAuth, makeDsn } from '@sentry/core';
 
@@ -174,9 +175,9 @@ export function observations(operation, args, result) {
 }
 
 export function createMonitoring(dsn, { send = fetch, warn = message => console.error(message), intervalMs = 60000, journal = line => console.error(line),
-  environment = process.env.FARMAFARO_ENVIRONMENT || 'production' } = {}) {
+  environment = deploymentEnvironment() } = {}) {
   if (!dsn) return null;
-  if (!/^[a-z][a-z0-9_-]{0,63}$/.test(environment)) throw new Error('FARMAFARO_ENVIRONMENT must be a lowercase name such as staging');
+  deploymentEnvironment({FARMAFARO_ENVIRONMENT: environment});
   const parsed = makeDsn(dsn);
   if (!parsed || parsed.protocol !== 'https' || parsed.pass) throw new Error('Expected an HTTPS Sentry public client DSN');
   const url = getEnvelopeEndpointWithUrlEncodedAuth(parsed);

@@ -1,14 +1,12 @@
 import {homedir} from 'node:os';
 import {join} from 'node:path';
+import {deploymentEnvironment, PRODUCTION} from '../environment.js';
 
 // Driving providers FarmaFaro knows how to call, in no particular order.
 // DISTANCE_PROVIDERS sets the order. Straight line is always the last resort.
 // "simulated" answers without a vendor and is refused in production.
 export const knownProviders = ['google', 'simulated'];
 
-export function environmentName(env = process.env) {
-  return env.FARMAFARO_ENVIRONMENT || 'production';
-}
 
 // Chains whose branches get a shared-origin distance. The others keep the
 // distance their own source reports, labelled as straight line.
@@ -26,7 +24,7 @@ function count(env, name, fallback, {min = 0, max = Number.MAX_SAFE_INTEGER} = {
 // requests per billing account and month.
 export function distanceConfig(env = process.env) {
   const names = String(env.DISTANCE_PROVIDERS ?? '').split(',').map(name => name.trim().toLowerCase()).filter(Boolean);
-  const allowed = name => knownProviders.includes(name) && !(name === 'simulated' && environmentName(env) === 'production');
+  const allowed = name => knownProviders.includes(name) && !(name === 'simulated' && deploymentEnvironment(env) === PRODUCTION);
   const providers = [...new Set(names.filter(allowed))];
   return {
     enabled: providers.length > 0,

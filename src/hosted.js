@@ -5,20 +5,11 @@ import {withSnapshotDatabase} from 'drogasil-cli';
 import {createMcpExpressApp} from '@modelcontextprotocol/sdk/server/express.js';
 import {createRemoteJWKSet, jwtVerify} from 'jose';
 import {createServer, mountMcp} from './server.js';
+import {deploymentEnvironment, PRODUCTION, resourceAddress} from './environment.js';
 
-// The production address. FARMAFARO_RESOURCE_URL gives another environment,
-// such as staging, its own address; WorkOS must list it as that environment's
-// resource indicator.
-export const resource = new URL('https://mcp.farmafaro.com/mcp');
+// The production address. Each environment has its own (src/environment.js).
+export const resource = resourceAddress(PRODUCTION);
 const metadataPath = '/.well-known/oauth-protected-resource';
-
-function resourceAddress(value) {
-  const url = new URL(value ?? resource.href);
-  if (url.protocol !== 'https:' || url.pathname !== '/mcp' || url.search || url.hash || url.username || url.password) {
-    throw new Error('Set the resource to an HTTPS address ending in /mcp, such as https://mcp.farmafaro.com/mcp');
-  }
-  return url;
-}
 const connectionMethods = new Set([
   'initialize', 'notifications/initialized', 'ping', 'tools/list',
   'resources/list', 'resources/templates/list', 'prompts/list',
@@ -47,9 +38,10 @@ function limitBySubject(limit) {
 
 export function hostedApp({
   issuer, legacySnapshotSubject, snapshotRoot = join(homedir(), '.local', 'share', 'farmafaro', 'accounts'),
-  monitor = null, keys, queue = null, requestsPerMinute = 60, connectionRequestsPerMinute = 600, resourceUrl,
+  monitor = null, keys, queue = null, requestsPerMinute = 60, connectionRequestsPerMinute = 600,
+  environment = deploymentEnvironment(),
 }) {
-  const resource = resourceAddress(resourceUrl);
+  const resource = resourceAddress(environment);
   const challenge = 'Bearer resource_metadata="' + resource.origin + metadataPath + '/mcp"';
   const domain = new URL(issuer);
   if (domain.protocol !== 'https:' || issuer !== domain.origin) throw new Error('Set the HTTPS origin of your WorkOS AuthKit environment');

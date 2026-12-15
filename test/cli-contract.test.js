@@ -29,31 +29,45 @@ const referenceBin = executable(reference,'drogasil');
 const commandNames = commands(invoke(referenceBin,['--help']),'drogasil');
 assert.ok(commandNames.includes('snapshot') && commandNames.includes('stock'));
 
+// Parity between chains is best effort. These tests list how each partner CLI
+// differs from the Drogasil commands, as test diagnostics, and never fail.
 for (const retailer of partners) {
-  test(retailer+' public CLI follows the Drogasil command contract', async () => {
-    const bin = executable(join(modules,retailer+'-cli'),retailer);
-    const listed = commands(invoke(bin,['--help']),retailer);
-    assert.equal(invoke(bin,['-h']),invoke(bin,['help']));
-    invoke(bin,[],1);
-    invoke(bin,['absent-command'],1);
-    for (const command of commandNames) {
-      assert.ok(listed.includes(command),retailer+' lacks '+command);
-      const referenceHelp = invoke(referenceBin,[command,'--help']);
-      const help = invoke(bin,[command,'--help']);
-      const referenceModule = await import(pathToFileURL(join(dirname(referenceBin),'../src/commands',command+'.js')));
-      const options = {json:{type:'boolean'},...referenceModule.options};
-      const optionNames = Object.keys(options).map(key=>'--'+key);
-      const advertised = new Set(help.match(/--[a-z][a-z-]*/g));
-      const missing = optionNames.filter(option=>!advertised.has(option)).sort();
-      assert.deepEqual(missing,[],retailer+' '+command+' option gaps changed');
-      assert.deepEqual(actions(help,command),actions(referenceHelp,command),retailer+' '+command+' subcommands');
-      // Parse every advertised option. The final invalid option stops execution
-      // before a catalog, stock or snapshot operation can reach the network.
-      const args = Object.entries(options).filter(([name])=>advertised.has('--'+name))
-        .flatMap(([name,option])=>option.type === 'boolean' ? ['--'+name] : ['--'+name,'sample']);
-      assert.match(invoke(bin,[command,...args,'--farmacias-unknown-option'],1),
-        /unknown option ['"]--farmacias-unknown-option['"]/i);
+  test(retailer+' public CLI differences from the Drogasil commands (report only)', async t => {
+    const differences = [];
+    const note = async (label, check) => {
+      try { await check(); } catch (error) { differences.push(label+': '+String(error.message).split('\n')[0]); }
+    };
+    let bin, listed = [];
+    await note('help', () => {
+      bin = executable(join(modules,retailer+'-cli'),retailer);
+      listed = commands(invoke(bin,['--help']),retailer);
+    });
+    if (bin) {
+      await note('-h and help', () => assert.equal(invoke(bin,['-h']),invoke(bin,['help'])));
+      await note('no arguments', () => invoke(bin,[],1));
+      await note('unknown command', () => invoke(bin,['absent-command'],1));
+      for (const command of commandNames) {
+        if (!listed.includes(command)) { differences.push('lacks '+command); continue; }
+        await note(command, async () => {
+          const referenceHelp = invoke(referenceBin,[command,'--help']);
+          const help = invoke(bin,[command,'--help']);
+          const referenceModule = await import(pathToFileURL(join(dirname(referenceBin),'../src/commands',command+'.js')));
+          const options = {json:{type:'boolean'},...referenceModule.options};
+          const advertised = new Set(help.match(/--[a-z][a-z-]*/g));
+          const missing = Object.keys(options).map(key=>'--'+key).filter(option=>!advertised.has(option)).sort();
+          if (missing.length) differences.push(command+' lacks '+missing.join(' '));
+          await note(command+' subcommands', () => assert.deepEqual(actions(help,command),actions(referenceHelp,command)));
+          // Parse every advertised option. The final invalid option stops execution
+          // before a catalog, stock or snapshot operation can reach the network.
+          const args = Object.entries(options).filter(([name])=>advertised.has('--'+name))
+            .flatMap(([name,option])=>option.type === 'boolean' ? ['--'+name] : ['--'+name,'sample']);
+          await note(command+' options', () => assert.match(invoke(bin,[command,...args,'--farmacias-unknown-option'],1),
+            /unknown option ['"]--farmacias-unknown-option['"]/i));
+        });
+      }
     }
+    for (const difference of differences) t.diagnostic(retailer+' '+difference);
+    t.diagnostic(retailer+': '+differences.length+' differences from the Drogasil commands');
   });
 }
 

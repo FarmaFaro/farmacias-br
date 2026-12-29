@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
+import {pickupIds} from './lib/pickup-ids.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
@@ -45,5 +46,5 @@ try {
   console.log(JSON.stringify({version:client.getServerVersion().version, name:card.name, manufacturer:card.manufacturer,
     packs:card.packs, ingredient:card.activeIngredients, compositionSource:card.ingredientEvidence?.source,
     mismatchedPresentationsExcluded:2,localStatus:product.localStatus,
-    pickupOffered:product.methods.some(m=>m.channel==='pickup-in-point' && m.pickupPointId)}));
+    pickupOffered:pickupIds(product).length>0}));
 } finally {await client.close();}

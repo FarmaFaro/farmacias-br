@@ -4,6 +4,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
+import {pickupIds} from './lib/pickup-ids.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const origins = process.argv.slice(2);
@@ -38,11 +39,10 @@ function verify(data, expected, singleton, surface) {
       assert.equal(row.stockEvidence,'fulfillment_quote');
       assert.ok(row.tables[0].choices.length);
       assert.ok(row.tables[0].choices.every(p=>p.branchQuantity===null));
-      for (const product of row.tables[0].choices) for (const method of product.methods) {
-        if (method.pickupPointId) {
-          const point = row.pickupPoints?.find(p=>p.pickupPointId===method.pickupPointId) ?? (singleton && method);
-          assert.ok(point?.address || point?.branch, 'Missing pickup point identity for '+row.retailerId);
-        }
+      for (const product of row.tables[0].choices) for (const id of pickupIds(product)) {
+        const point = row.pickupPoints?.find(p=>p.pickupPointId===id) ??
+          (singleton && product.methods.find(m=>m.pickupPointId===id));
+        assert.ok(point?.address || point?.branch, 'Missing pickup point identity for '+row.retailerId);
       }
     }
   }

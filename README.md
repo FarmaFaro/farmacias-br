@@ -138,6 +138,8 @@ Para comparar as mesmas embalagens nas sete combinações de redes pelo CLI e pe
 
 Para uma lista por nome em várias redes, `farmacias plan` e `plan_purchase` também retornam `crossRetailerPlans`. Cada plano completo informa o que pegar em cada endereço, o número de paradas e o total estimado dos produtos. A comparação considera os planos verificados, com estoque informado pela Drogasil e retirada oferecida pelas outras redes. O trajeto estimado sai da origem, visita as filiais e volta à origem. As distâncias são em linha reta. Se faltarem coordenadas, o total do trajeto fica desconhecido. Taxas ficam fora do subtotal.
 
+No MCP, `plan_purchase` escreve uma vez os dados que se repetiam em cada oferta. Dentro de cada rede, `pickupPointIds` aponta para `pickupPoints`, com filial, endereço, distância e horários, e `deliveryOptionIds` aponta para `deliveryOptions`. O CLI e a API HTTP continuam com o resultado completo.
+
 Quando a pergunta for apenas “onde faço menos paradas e quanto economizo se dividir a compra?”, o plugin aceita `focus: "plans"` em `plan_purchase`. A resposta identifica as filiais, a distância de cada uma até a origem e os produtos que podem ser retirados juntos em cada parada. Para escolher entre marcas ou apresentações, a resposta padrão inclui as tabelas numeradas.
 
 For shopping at one partner chain, `plan_purchase` and `farmacias plan` include `pickupPlans` for multi-item requests. These rank verified pickup itineraries by fewest branches and lowest product subtotal. Multiple items at one partner branch require a joint checkout quote. Fees are separate. Responses identify incomplete searches and unknown prices or distances.

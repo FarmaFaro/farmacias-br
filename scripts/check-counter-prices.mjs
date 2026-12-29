@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
+import {pickupIds} from './lib/pickup-ids.mjs';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const origins = process.argv.slice(2);
@@ -35,9 +36,10 @@ try {
         assert.equal(best.referencePriceBRL,Math.min(...available.map(r=>r.referencePriceBRL)));
       } else {
         assert.equal(data.planningScope,'one_pack_alternatives');
-        assert.ok(data.products.every(p=>p.branchQuantity===null));
-        const offered=data.products.filter(p=>p.localStatus==='available' && Number.isFinite(p.currentPrice) &&
-          p.methods.some(m=>m.channel==='pickup-in-point' && m.pickupPointId));
+        const products=data.products ?? table.choices;
+        assert.ok(products.every(p=>p.branchQuantity===null));
+        const offered=products.filter(p=>p.localStatus==='available' && Number.isFinite(p.currentPrice) &&
+          pickupIds(p).length);
         if (offered.length) assert.equal(data.lowestPricedPickup.currentPrice,Math.min(...offered.map(p=>p.currentPrice)));
         else assert.equal(data.lowestPricedPickup,null);
       }

@@ -18,6 +18,7 @@ import {purchaseDescription, purchaseSchema} from './named-baskets.js';
 import { providers, retailPartners } from './providers.js';
 import {hostedTools} from './hosted-retailers.js';
 import { operations, request, schemas } from './index.js';
+import {compactPurchaseReply} from './purchase-reply.js';
 import {applyDistances, setDistanceAlertSink} from './distance/index.js';
 import {describeDistance, distanceBasis, distanceNotes} from './distance/text.js';
 
@@ -474,6 +475,8 @@ export function shoppingReply(response, args = {}) {
   ] };
 }
 
+const purchaseReplyGuide = 'Within each retailer result, pickupPointIds refer to its pickupPoints, which hold the branch, address, distance and pickupHours, and deliveryOptionIds refer to its deliveryOptions. In pickupHours, dayOfWeek lists the days sharing those hours, as numbered by the retailer. In a table, allChoices applies to every choice. A pickupPlans entry with sameAs has the plans of crossRetailerPlans.';
+
 const directoryToolTitles = {
   get_medication_info: 'Consultar informações de medicamentos na Drogasil',
   plan_purchase: 'Planejar a retirada de uma lista de compras',
@@ -521,8 +524,8 @@ export function createServer(monitor = null, hosted = null) {
         const description = options.description.replace('straight-line distances.',
           'the distance of each branch labelled as distanceInfo.guidance says.');
         return registry.registerTool(name, {...options, inputSchema:purchaseSchema,
-          description:purchaseDescription + ' ' + description}, async args =>
-          shoppingReply(toolReply(name, args, await request('plan', args)), args));
+          description:purchaseDescription + ' ' + purchaseReplyGuide + ' ' + description}, async args =>
+          compactPurchaseReply(shoppingReply(toolReply(name, args, await request('plan', args)), args)));
       }
       if (name==='compare_pharmacy_prices') {
         return registry.registerTool(name,{...options,inputSchema:schemas.prices,

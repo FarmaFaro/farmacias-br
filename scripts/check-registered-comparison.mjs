@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
+import {pickupIds} from './lib/pickup-ids.mjs';
 import {providers} from '../src/providers.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -48,7 +49,7 @@ try {
       assert.ok(option.registeredRecords.length && option.name && option.role==='presentation_comparison');
       assert.equal(option.branchQuantity,null);
       assert.equal(option.requestedQuantity,1);
-      if (option.localStatus==='available' && option.methods.some(m=>m.channel==='pickup-in-point' && m.pickupPointId))
+      if (option.localStatus==='available' && pickupIds(option).length)
         pickup.push(option.name);
     }
     assert.ok(pickup.length,'Nenhuma retirada confirmada neste CEP para a oferta atual.');

@@ -4,6 +4,7 @@ import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {ReleaseCheckClient} from './lib/release-check-client.mjs';
+import {pickupIds} from './lib/pickup-ids.mjs';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {createRetailer} from 'paguemenos-cli/vtex';
@@ -67,7 +68,7 @@ function checkPartner(result, {branch, direct}, label) {
     assert.ok(expected,label);
     assert.equal(row.branchQuantity,null,label);
     assert.equal(row.pickupAtStore,expected.status,label);
-    assert.deepEqual([...new Set(row.methods.map(m=>m.pickupPointId))].sort(),[...new Set(expected.ids)].sort(),label);
+    assert.deepEqual([...new Set(pickupIds(row))].sort(),[...new Set(expected.ids)].sort(),label);
   }
 }
 

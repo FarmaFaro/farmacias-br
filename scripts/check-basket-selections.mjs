@@ -16,7 +16,7 @@ const items = [
 const names = [[/dimorf/i,/solu[çc][aã]o|gotas/i], [/dauf/i,/pro\s*soro/i,/500\s*ml/i], [/ever\s*care/i,/spray/i,/nasal/i]];
 const masks = [1,2,4,3,5,6,7];
 
-function retailerOffers(row) {
+function retailerOffers(row, crossRetailerPlans) {
   const offers = new Set();
   function add(item, branch, sku, evidence, seller = null) {
     assert.ok(branch && sku && Number.isInteger(item));
@@ -30,7 +30,9 @@ function retailerOffers(row) {
     }
   } else {
     assert.ok(row.pickupPlans, 'A resposta não trouxe o planejamento individual de ' + row.retailerId);
-    const local = row.pickupPlans.partialBasket ?? row.pickupPlans;
+    // MCP replies point to the overall plans when this chain's are the same.
+    const planning = row.pickupPlans.sameAs ? crossRetailerPlans : row.pickupPlans;
+    const local = planning.partialBasket ?? planning;
     for (const plan of local.plans) for (const stop of plan.stops) {
       for (const pick of stop.pickups) add(pick.item, stop.branchId ?? stop.id, pick.sku, pick.evidence, pick.sellerId);
     }
@@ -93,7 +95,7 @@ async function readPlans(data, ids, surface, stock) {
     if (['both','lowest_price'].includes(plan.objective)) ranks.price = {lines, rank:[cents,stops.size,meters]};
   }
   assert.ok(ranks.stops && ranks.price, 'Faltou um dos dois objetivos');
-  const offers = Object.fromEntries(data.results.map(row => [row.retailerId, retailerOffers(row)]));
+  const offers = Object.fromEntries(data.results.map(row => [row.retailerId, retailerOffers(row, data.crossRetailerPlans)]));
   return {filled:partial?.filledCount ?? items.length, offers, partialCoverage, ...ranks};
 }
 
